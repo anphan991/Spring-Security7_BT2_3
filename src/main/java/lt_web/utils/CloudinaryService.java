@@ -4,14 +4,12 @@ import jakarta.servlet.http.Part;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +18,8 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -30,7 +30,13 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class CloudinaryService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(CloudinaryService.class);
     private static final String DEFAULT_FOLDER = "shopmvc/avatars";
+    private static final int IMAGE_TIMEOUT_SECONDS = 180;
+    private static final int VIDEO_TIMEOUT_SECONDS = 300;
+    private static final int CONNECT_TIMEOUT_MS = 20_000;
+    private static final int STREAM_CHUNK_BYTES = 16 * 1024;
+    private static final int MAX_UPLOAD_ATTEMPTS = 2;
     private static final Pattern SECURE_URL_PATTERN = Pattern.compile("\"secure_url\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern URL_PATTERN = Pattern.compile("\"url\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern PUBLIC_ID_PATTERN = Pattern.compile("\"public_id\"\\s*:\\s*\"([^\"]+)\"");
@@ -41,7 +47,6 @@ public class CloudinaryService {
     private final String apiSecret;
     private final String uploadPreset;
     private final String folder;
-    private volatile HttpClient httpClient;
 
     public CloudinaryService() {
         Properties props = loadProperties();
@@ -95,17 +100,6 @@ public class CloudinaryService {
         this.folder = cleanFolder.isEmpty() ? DEFAULT_FOLDER : cleanFolder;
     }
 
-    private HttpClient getHttpClient() {
-        HttpClient client = this.httpClient;
-        if (client == null) {
-            client = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .build();
-            this.httpClient = client;
-        }
-        return client;
-    }
-
     public boolean isConfigured() {
         return !cloudName.isEmpty() && (isSignedConfigured() || !uploadPreset.isEmpty());
     }
@@ -127,11 +121,11 @@ public class CloudinaryService {
     }
 
     public UploadResult uploadImage(Part filePart, String targetFolder) throws IOException {
-        return uploadMediaPart(filePart, "image", targetFolder, "avatar.png", "Không có tệp ảnh nào được chọn.", 30);
+        return uploadMediaPart(filePart, "image", targetFolder, "avatar.png", "Không có tệp ảnh nào được chọn.", IMAGE_TIMEOUT_SECONDS);
     }
 
     public UploadResult uploadVideo(Part filePart, String targetFolder) throws IOException {
-        return uploadMediaPart(filePart, "video", targetFolder, "video.mp4", "Không có tệp video nào được chọn.", 120);
+        return uploadMediaPart(filePart, "video", targetFolder, "video.mp4", "Không có tệp video nào được chọn.", VIDEO_TIMEOUT_SECONDS);
     }
 
     public UploadResult uploadImage(MultipartFile file) throws IOException {
@@ -139,95 +133,89 @@ public class CloudinaryService {
     }
 
     public UploadResult uploadImage(MultipartFile file, String targetFolder) throws IOException {
-        return uploadMultipartFile(file, "image", targetFolder, "avatar.png", "Không có tệp ảnh nào được chọn.", 30);
+        return uploadMultipartFile(file, "image", targetFolder, "avatar.png", "Không có tệp ảnh nào được chọn.", IMAGE_TIMEOUT_SECONDS);
     }
 
     public UploadResult uploadVideo(MultipartFile file, String targetFolder) throws IOException {
-        return uploadMultipartFile(file, "video", targetFolder, "video.mp4", "Không có tệp video nào được chọn.", 120);
+        return uploadMultipartFile(file, "video", targetFolder, "video.mp4", "Không có tệp video nào được chọn.", VIDEO_TIMEOUT_SECONDS);
     }
 
     public String saveImageWithCloudFallback(Part part, String targetFolder, int maxLength) throws IOException {
         if (part == null || part.getSize() == 0) {
             return null;
         }
-        String fileName = FileStorage.getFileName(part);
-        if (!FileStorage.isAllowedImage(fileName)) {
-            throw new IOException("Định dạng ảnh không được hỗ trợ.");
+        try (InputStream in = part.getInputStream()) {
+            return saveMediaWithFallback(in.readAllBytes(), FileStorage.getFileName(part),
+                    part.getContentType(), false, targetFolder, maxLength);
         }
-        if (!isConfigured()) {
-            return FileStorage.saveImage(part);
-        }
-        UploadResult result = uploadImage(part, targetFolder);
-        if (!result.isSuccess()) {
-            throw new IOException(result.getErrorMessage());
-        }
-        if (result.getSecureUrl().length() > maxLength) {
-            throw new IOException("URL ảnh Cloudinary vượt quá " + maxLength + " ký tự.");
-        }
-        return result.getSecureUrl();
     }
 
     public String saveImageWithCloudFallback(MultipartFile file, String targetFolder, int maxLength) throws IOException {
         if (file == null || file.isEmpty()) {
             return null;
         }
-        String fileName = FileStorage.getFileName(file);
-        if (!FileStorage.isAllowedImage(fileName)) {
-            throw new IOException("Định dạng ảnh không được hỗ trợ.");
-        }
-        if (!isConfigured()) {
-            return FileStorage.saveImage(file);
-        }
-        UploadResult result = uploadImage(file, targetFolder);
-        if (!result.isSuccess()) {
-            throw new IOException(result.getErrorMessage());
-        }
-        if (result.getSecureUrl().length() > maxLength) {
-            throw new IOException("URL ảnh Cloudinary vượt quá " + maxLength + " ký tự.");
-        }
-        return result.getSecureUrl();
+        return saveMediaWithFallback(file.getBytes(), FileStorage.getFileName(file),
+                file.getContentType(), false, targetFolder, maxLength);
     }
 
     public String saveVideoWithCloudFallback(Part part, String targetFolder, int maxLength) throws IOException {
         if (part == null || part.getSize() == 0) {
             return null;
         }
-        String fileName = FileStorage.getFileName(part);
-        if (!FileStorage.isAllowedVideo(fileName)) {
-            throw new IOException("Định dạng video không được hỗ trợ (hỗ trợ MP4, WEBM, OGG, MOV, MKV).");
+        try (InputStream in = part.getInputStream()) {
+            return saveMediaWithFallback(in.readAllBytes(), FileStorage.getFileName(part),
+                    part.getContentType(), true, targetFolder, maxLength);
         }
-        if (!isConfigured()) {
-            return FileStorage.saveVideo(part);
-        }
-        UploadResult result = uploadVideo(part, targetFolder);
-        if (!result.isSuccess()) {
-            throw new IOException(result.getErrorMessage());
-        }
-        if (result.getSecureUrl().length() > maxLength) {
-            throw new IOException("URL video Cloudinary vượt quá " + maxLength + " ký tự.");
-        }
-        return result.getSecureUrl();
     }
 
     public String saveVideoWithCloudFallback(MultipartFile file, String targetFolder, int maxLength) throws IOException {
         if (file == null || file.isEmpty()) {
             return null;
         }
-        String fileName = FileStorage.getFileName(file);
-        if (!FileStorage.isAllowedVideo(fileName)) {
-            throw new IOException("Định dạng video không được hỗ trợ (hỗ trợ MP4, WEBM, OGG, MOV, MKV).");
+        return saveMediaWithFallback(file.getBytes(), FileStorage.getFileName(file),
+                file.getContentType(), true, targetFolder, maxLength);
+    }
+
+    private String saveMediaWithFallback(byte[] bytes, String fileName, String contentType,
+                                         boolean isVideo, String targetFolder, int maxLength)
+            throws IOException {
+        if (isVideo) {
+            if (!FileStorage.isAllowedVideo(fileName)) {
+                throw new IOException("Định dạng video không được hỗ trợ (hỗ trợ MP4, WEBM, OGG, MOV, MKV).");
+            }
+        } else if (!FileStorage.isAllowedImage(fileName)) {
+            throw new IOException("Định dạng ảnh không được hỗ trợ.");
+        }
+        if (bytes == null || bytes.length == 0) {
+            return null;
         }
         if (!isConfigured()) {
-            return FileStorage.saveVideo(file);
+            return saveLocalBytes(bytes, fileName, isVideo);
         }
-        UploadResult result = uploadVideo(file, targetFolder);
-        if (!result.isSuccess()) {
-            throw new IOException(result.getErrorMessage());
+        UploadResult result = isVideo
+                ? uploadMedia(bytes, fileName, contentType, "video", targetFolder, VIDEO_TIMEOUT_SECONDS)
+                : uploadImage(bytes, fileName, contentType, targetFolder);
+        if (result.isSuccess()) {
+            if (result.getSecureUrl().length() > maxLength) {
+                throw new IOException((isVideo ? "URL video Cloudinary vượt quá " : "URL ảnh Cloudinary vượt quá ")
+                        + maxLength + " ký tự.");
+            }
+            return result.getSecureUrl();
         }
-        if (result.getSecureUrl().length() > maxLength) {
-            throw new IOException("URL video Cloudinary vượt quá " + maxLength + " ký tự.");
+        if (result.isNetworkFailure()) {
+            LOGGER.warn("Upload Cloudinary gặp lỗi kết nối/timeout ({}), chuyển sang lưu cục bộ.", result.getErrorMessage());
+            String localName = saveLocalBytes(bytes, fileName, isVideo);
+            if (localName != null && localName.length() > maxLength) {
+                FileStorage.deleteQuietly(localName);
+                throw new IOException("Tên tệp lưu cục bộ vượt quá " + maxLength + " ký tự.");
+            }
+            return localName;
         }
-        return result.getSecureUrl();
+        throw new IOException(result.getErrorMessage());
+    }
+
+    private String saveLocalBytes(byte[] bytes, String fileName, boolean isVideo) throws IOException {
+        return isVideo ? FileStorage.saveVideoBytes(bytes, fileName) : FileStorage.saveImageBytes(bytes, fileName);
     }
 
     private UploadResult uploadMediaPart(Part filePart, String resourceType, String targetFolder,
@@ -268,7 +256,11 @@ public class CloudinaryService {
     }
 
     public UploadResult uploadImage(byte[] fileBytes, String fileName, String contentType) {
-        return uploadMedia(fileBytes, fileName, contentType, "image", null, 30);
+        return uploadImage(fileBytes, fileName, contentType, null);
+    }
+
+    public UploadResult uploadImage(byte[] fileBytes, String fileName, String contentType, String targetFolder) {
+        return uploadMedia(fileBytes, fileName, contentType, "image", targetFolder, IMAGE_TIMEOUT_SECONDS);
     }
 
     public UploadResult uploadMedia(byte[] fileBytes, String fileName, String contentType,
@@ -285,22 +277,52 @@ public class CloudinaryService {
                 ? ("video".equals(safeResource) ? "video.mp4" : "image.png") : fileName;
         String safeContentType = (contentType == null || contentType.isBlank())
                 ? ("video".equals(safeResource) ? "video/mp4" : "image/png") : contentType;
-        String boundary = "----ShopMvcCloudinary" + UUID.randomUUID().toString().replace("-", "");
-
-        Map<String, String> fields = buildUploadFields(Instant.now().getEpochSecond(), targetFolder);
-        byte[] body = buildMultipartBody(boundary, fields, safeFileName, safeContentType, fileBytes);
 
         URI endpoint = URI.create("https://api.cloudinary.com/v1_1/" + cloudName + "/" + safeResource + "/upload");
-        HttpRequest request = HttpRequest.newBuilder(endpoint)
-                .timeout(Duration.ofSeconds(Math.max(15, timeoutSeconds)))
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                .build();
+        int readTimeoutMs = Math.max(60, timeoutSeconds) * 1000;
+        IOException lastNetworkError = null;
 
+        for (int attempt = 1; attempt <= MAX_UPLOAD_ATTEMPTS; attempt++) {
+            String boundary = "----ShopMvcCloudinary" + UUID.randomUUID().toString().replace("-", "");
+            Map<String, String> fields = buildUploadFields(Instant.now().getEpochSecond(), targetFolder);
+            byte[] body = buildMultipartBody(boundary, fields, safeFileName, safeContentType, fileBytes);
+            try {
+                return sendUploadRequest(endpoint, boundary, body, readTimeoutMs);
+            } catch (IOException e) {
+                lastNetworkError = e;
+                LOGGER.warn("Lần thử upload Cloudinary {}/{} thất bại: {}", attempt, MAX_UPLOAD_ATTEMPTS, e.getMessage());
+            }
+        }
+        String errMsg = lastNetworkError != null && lastNetworkError.getMessage() != null
+                ? lastNetworkError.getMessage()
+                : "request timed out";
+        return UploadResult.networkFailure("Không thể kết nối tới Cloudinary: " + errMsg);
+    }
+
+    private UploadResult sendUploadRequest(URI endpoint, String boundary, byte[] body, int readTimeoutMs)
+            throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) endpoint.toURL().openConnection();
         try {
-            HttpResponse<String> response = getHttpClient().send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            String respBody = response.body() == null ? "" : response.body();
-            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setDoOutput(true);
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            conn.setFixedLengthStreamingMode(body.length);
+
+            try (OutputStream os = conn.getOutputStream()) {
+                for (int offset = 0; offset < body.length; offset += STREAM_CHUNK_BYTES) {
+                    int len = Math.min(STREAM_CHUNK_BYTES, body.length - offset);
+                    os.write(body, offset, len);
+                }
+                os.flush();
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String respBody = stream == null ? "" : new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            if (status >= 200 && status < 300) {
                 String secureUrl = extractJsonString(SECURE_URL_PATTERN, respBody);
                 if (secureUrl == null) {
                     secureUrl = extractJsonString(URL_PATTERN, respBody);
@@ -313,13 +335,10 @@ public class CloudinaryService {
             }
             String remoteError = extractJsonString(ERROR_MESSAGE_PATTERN, respBody);
             return UploadResult.failure(remoteError != null
-                    ? "Cloudinary lỗi (" + response.statusCode() + "): " + remoteError
-                    : "Upload Cloudinary thất bại (HTTP " + response.statusCode() + ").");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return UploadResult.failure("Quá trình tải lên Cloudinary bị gián đoạn.");
-        } catch (IOException e) {
-            return UploadResult.failure("Không thể kết nối tới Cloudinary: " + e.getMessage());
+                    ? "Cloudinary lỗi (" + status + "): " + remoteError
+                    : "Upload Cloudinary thất bại (HTTP " + status + ").");
+        } finally {
+            conn.disconnect();
         }
     }
 
@@ -489,27 +508,37 @@ public class CloudinaryService {
 
     public static class UploadResult {
         private final boolean success;
+        private final boolean networkFailure;
         private final String secureUrl;
         private final String publicId;
         private final String errorMessage;
 
-        private UploadResult(boolean success, String secureUrl, String publicId, String errorMessage) {
+        private UploadResult(boolean success, boolean networkFailure, String secureUrl, String publicId, String errorMessage) {
             this.success = success;
+            this.networkFailure = networkFailure;
             this.secureUrl = secureUrl;
             this.publicId = publicId;
             this.errorMessage = errorMessage;
         }
 
         public static UploadResult success(String secureUrl, String publicId) {
-            return new UploadResult(true, secureUrl, publicId, null);
+            return new UploadResult(true, false, secureUrl, publicId, null);
         }
 
         public static UploadResult failure(String errorMessage) {
-            return new UploadResult(false, null, null, errorMessage);
+            return new UploadResult(false, false, null, null, errorMessage);
+        }
+
+        public static UploadResult networkFailure(String errorMessage) {
+            return new UploadResult(false, true, null, null, errorMessage);
         }
 
         public boolean isSuccess() {
             return success;
+        }
+
+        public boolean isNetworkFailure() {
+            return networkFailure;
         }
 
         public String getSecureUrl() {

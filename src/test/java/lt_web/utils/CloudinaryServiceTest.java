@@ -2,12 +2,18 @@ package lt_web.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
 
 class CloudinaryServiceTest {
 
@@ -79,5 +85,50 @@ class CloudinaryServiceTest {
         String json = "{\"public_id\":\"shopmvc/avatars/u1\",\"secure_url\":\"https:\\/\\/res.cloudinary.com\\/demo\\/image\\/upload\\/v1\\/avatar.png\"}";
         String url = CloudinaryService.extractJsonString(Pattern.compile("\"secure_url\"\\s*:\\s*\"([^\"]+)\""), json);
         assertEquals("https://res.cloudinary.com/demo/image/upload/v1/avatar.png", url);
+    }
+
+    @Test
+    void fallsBackToLocalStorageOnNetworkTimeoutButPropagatesApiErrors() throws Exception {
+        Path tempUploadDir = Files.createTempDirectory("cloud-fallback-test");
+        String prevProp = System.getProperty("bt.lt.upload.dir");
+        System.setProperty("bt.lt.upload.dir", tempUploadDir.toString());
+        try {
+            MockMultipartFile file = new MockMultipartFile("image", "photo.png", "image/png", new byte[]{1, 2, 3, 4});
+
+            CloudinaryService timeoutService = new CloudinaryService("mycloud", "12345", "abcd", "", "shopmvc/avatars") {
+                @Override
+                public UploadResult uploadImage(byte[] fileBytes, String fileName, String contentType, String targetFolder) {
+                    return UploadResult.networkFailure("Không thể kết nối tới Cloudinary: request timed out");
+                }
+            };
+            String storedLocal = timeoutService.saveImageWithCloudFallback(file, "shopmvc/categories", 255);
+            assertNotNull(storedLocal);
+            assertTrue(storedLocal.endsWith(".png"));
+            assertTrue(Files.exists(tempUploadDir.resolve(storedLocal)));
+
+            CloudinaryService authErrorService = new CloudinaryService("mycloud", "12345", "abcd", "", "shopmvc/avatars") {
+                @Override
+                public UploadResult uploadImage(byte[] fileBytes, String fileName, String contentType, String targetFolder) {
+                    return UploadResult.failure("Cloudinary lỗi (401): Invalid Signature");
+                }
+            };
+            IOException ex = assertThrows(IOException.class,
+                    () -> authErrorService.saveImageWithCloudFallback(file, "shopmvc/categories", 255));
+            assertTrue(ex.getMessage().contains("401"));
+        } finally {
+            if (prevProp == null) {
+                System.clearProperty("bt.lt.upload.dir");
+            } else {
+                System.setProperty("bt.lt.upload.dir", prevProp);
+            }
+            try (var walk = Files.walk(tempUploadDir)) {
+                walk.sorted((a, b) -> b.compareTo(a)).forEach(p -> {
+                    try {
+                        Files.deleteIfExists(p);
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
+        }
     }
 }

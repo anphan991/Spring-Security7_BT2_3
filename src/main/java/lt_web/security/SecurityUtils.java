@@ -51,6 +51,13 @@ public final class SecurityUtils {
         if (session != null) {
             Object accObj = session.getAttribute(Constant.SESSION_ACCOUNT);
             if (accObj instanceof User acc) {
+                if (userService != null && acc.getId() > 0) {
+                    User fresh = userService.get(acc.getId());
+                    if (fresh != null) {
+                        syncSession(req, fresh);
+                        return fresh;
+                    }
+                }
                 return acc;
             }
             Object usernameObj = session.getAttribute(Constant.SESSION_USERNAME);

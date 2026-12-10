@@ -19,6 +19,9 @@ public class DownloadImageController {
     public void downloadImage(
             @RequestParam(value = "fname", required = false) String fileName,
             HttpServletResponse resp) throws IOException {
+        resp.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+        resp.setHeader("Pragma", "no-cache");
+        resp.setDateHeader("Expires", 0);
         if (fileName != null && !fileName.isBlank()) {
             Path file = FileStorage.resolve(fileName);
             if (file != null && Files.isRegularFile(file)) {

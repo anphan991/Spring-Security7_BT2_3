@@ -295,6 +295,36 @@
             </div>
         </section>
 
+        <section aria-labelledby="index-catalog-title" class="mb-5" th:if="${cateList != null}">
+            <div class="section-heading">
+                <div>
+                    <h2 id="index-catalog-title">Danh mục sản phẩm</h2>
+                    <p><span th:text="${#lists.size(cateList)}">0</span> danh mục đang được hiển thị</p>
+                </div>
+                <a class="button button-secondary" th:href="@{/home}">Mở trang Danh mục <i class="bi bi-arrow-right"></i></a>
+            </div>
+
+            <div class="empty-state" th:if="${#lists.isEmpty(cateList)}">Chưa có danh mục nào.</div>
+
+            <div class="catalog-grid" th:if="${not #lists.isEmpty(cateList)}">
+                <article class="catalog-card" th:each="cate : ${cateList}">
+                    <a th:href="@{/products(categoryId=${cate.cateid})}"
+                       class="catalog-image"
+                       th:classappend="${cate.icon == null or #strings.endsWith(cate.icon, '.svg')} ? ' is-svg-icon' : ''">
+                        <img th:src="${cate.externalIcon} ? ${cate.icon} : @{/image(fname=${not #strings.isEmpty(cate.icon) ? cate.icon : 'default-category.svg'})}"
+                             th:alt="${cate.catename}">
+                    </a>
+                    <div class="catalog-card-body">
+                        <h3>
+                            <a th:href="@{/products(categoryId=${cate.cateid})}"
+                               th:text="${cate.catename}"
+                               style="color:#0f172a;text-decoration:none;">Tên danh mục</a>
+                        </h3>
+                    </div>
+                </article>
+            </div>
+        </section>
+
         <section aria-labelledby="index-latest-videos-title">
             <div class="section-heading">
                 <div>

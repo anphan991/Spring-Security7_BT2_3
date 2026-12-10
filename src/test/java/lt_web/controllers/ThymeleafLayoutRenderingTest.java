@@ -117,7 +117,10 @@ class ThymeleafLayoutRenderingTest {
     void publicAndAuthViewsRenderThymeleafLayoutWithHeaderImageAndStudentFooter() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR)))
+                .andExpect(content().string(containsString("app-brand-mark")))
+                .andExpect(content().string(containsString("bi-layers-fill")))
+                .andExpect(content().string(not(containsString("app-brand-avatar"))))
+                .andExpect(content().string(not(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR))))
                 .andExpect(content().string(containsString("Phan Khánh An")))
                 .andExpect(content().string(containsString("24162004")))
                 .andExpect(content().string(containsString("Thymeleaf Layout Dialect")));
@@ -158,6 +161,9 @@ class ThymeleafLayoutRenderingTest {
         mockMvc.perform(get("/").session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Video nổi bật gần đây")))
+                .andExpect(content().string(containsString("Laptop Gaming")))
+                .andExpect(content().string(containsString("app-brand-mark")))
+                .andExpect(content().string(not(containsString("app-brand-avatar"))))
                 .andExpect(content().string(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR)));
 
         mockMvc.perform(get("/home").session(session))
@@ -232,12 +238,14 @@ class ThymeleafLayoutRenderingTest {
     }
 
     @Test
-    void adminAvatarShownBeforeLoginAndInAdminSessionWhileOtherUsersKeepOwnAvatar() throws Exception {
-        // Before login: brand shows Admin Cloudinary avatar next to ShopSpringBoot
+    void headerBrandAlwaysShowsIconWhileUserAvatarShowsOnRight() throws Exception {
+        // Before login: header brand keeps ShopSpringBoot icon without Admin avatar
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("app-brand-avatar")))
-                .andExpect(content().string(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR)));
+                .andExpect(content().string(containsString("app-brand-mark")))
+                .andExpect(content().string(containsString("bi-layers-fill")))
+                .andExpect(content().string(not(containsString("app-brand-avatar"))))
+                .andExpect(content().string(not(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR))));
 
         // Non-admin user without avatar: never inherits Admin avatar, keeps ShopSpringBoot icon
         MockHttpSession memberSession = new MockHttpSession();
@@ -245,29 +253,47 @@ class ThymeleafLayoutRenderingTest {
         memberSession.setAttribute(Constant.SESSION_USERNAME, member.getUserName());
         memberSession.setAttribute("csrfToken", "member-csrf");
 
+        String updatedCategoryUrl = "https://res.cloudinary.com/demo/image/upload/cat-updated.jpg";
+        sampleCategory.setIcon(updatedCategoryUrl);
+
         for (String route : new String[]{"/", "/home", "/profile"}) {
             mockMvc.perform(get(route).session(memberSession))
                     .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("app-brand-mark")))
                     .andExpect(content().string(containsString("bi-layers-fill")))
+                    .andExpect(content().string(not(containsString("app-brand-avatar"))))
                     .andExpect(content().string(not(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR))));
         }
 
-        // Non-admin user with own Cloudinary avatar: shows own avatar only, not Admin's
+        // User sees updated Category image from Admin on both / and /home
+        mockMvc.perform(get("/").session(memberSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(updatedCategoryUrl)));
+        mockMvc.perform(get("/home").session(memberSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(updatedCategoryUrl)));
+
+        // Non-admin user with own Cloudinary avatar: shows own avatar on right pill only
         String memberCloudinaryUrl = "https://res.cloudinary.com/demo/image/upload/member-own.jpg";
         member.setAvatar(memberCloudinaryUrl);
         for (String route : new String[]{"/", "/home", "/profile"}) {
             mockMvc.perform(get(route).session(memberSession))
                     .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("app-brand-mark")))
                     .andExpect(content().string(containsString(memberCloudinaryUrl)))
                     .andExpect(content().string(not(containsString(GlobalTemplateAdvice.DEFAULT_STUDENT_AVATAR))));
         }
 
-        // Updating Admin avatar URL (e.g. via Cloudinary upload) immediately syncs on guest & Admin header
+        // Admin logged in: keeps brand icon on left and shows Admin avatar only on right pill
+        MockHttpSession adminSession = new MockHttpSession();
+        adminSession.setAttribute(Constant.SESSION_ACCOUNT, admin);
+        adminSession.setAttribute(Constant.SESSION_USERNAME, admin.getUserName());
         String updatedAdminCloudinaryUrl = "https://res.cloudinary.com/demo/image/upload/admin-updated.jpg";
         admin.setAvatar(updatedAdminCloudinaryUrl);
-        mockMvc.perform(get("/"))
+        mockMvc.perform(get("/").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("app-brand-avatar")))
+                .andExpect(content().string(containsString("app-brand-mark")))
+                .andExpect(content().string(not(containsString("app-brand-avatar"))))
                 .andExpect(content().string(containsString(updatedAdminCloudinaryUrl)));
     }
 

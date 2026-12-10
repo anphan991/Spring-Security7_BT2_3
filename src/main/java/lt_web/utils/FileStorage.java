@@ -1,6 +1,7 @@
 package lt_web.utils;
 
 import jakarta.servlet.http.Part;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -32,6 +33,14 @@ public final class FileStorage {
 
     public static String saveVideo(MultipartFile file) throws IOException {
         return saveMultipart(file, VIDEO_EXTENSIONS, "Định dạng video không được hỗ trợ (hỗ trợ MP4, WEBM, OGG, MOV, MKV).");
+    }
+
+    public static String saveImageBytes(byte[] data, String originalName) throws IOException {
+        return saveBytes(data, originalName, IMAGE_EXTENSIONS, "Định dạng ảnh không được hỗ trợ.");
+    }
+
+    public static String saveVideoBytes(byte[] data, String originalName) throws IOException {
+        return saveBytes(data, originalName, VIDEO_EXTENSIONS, "Định dạng video không được hỗ trợ (hỗ trợ MP4, WEBM, OGG, MOV, MKV).");
     }
 
     public static boolean isAllowedImage(String fileName) {
@@ -97,6 +106,17 @@ public final class FileStorage {
             return null;
         }
         try (InputStream input = file.getInputStream()) {
+            return storeStream(input, originalName, allowedExtensions, invalidTypeMessage);
+        }
+    }
+
+    private static String saveBytes(byte[] data, String originalName,
+                                    Set<String> allowedExtensions, String invalidTypeMessage)
+            throws IOException {
+        if (data == null || data.length == 0 || originalName == null || originalName.isBlank()) {
+            return null;
+        }
+        try (InputStream input = new ByteArrayInputStream(data)) {
             return storeStream(input, originalName, allowedExtensions, invalidTypeMessage);
         }
     }

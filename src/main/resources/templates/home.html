@@ -107,13 +107,18 @@
 
             <div class="catalog-grid" th:if="${not #lists.isEmpty(cateList)}">
                 <article class="catalog-card" th:each="cate : ${cateList}">
-                    <div class="catalog-image"
-                         th:classappend="${cate.icon == null or #strings.endsWith(cate.icon, '.svg')} ? ' is-svg-icon' : ''">
-                        <img th:src="${cate.externalIcon} ? ${cate.icon} : @{/image(fname=${cate.icon})}"
+                    <a th:href="@{/products(categoryId=${cate.cateid})}"
+                       class="catalog-image"
+                       th:classappend="${cate.icon == null or #strings.endsWith(cate.icon, '.svg')} ? ' is-svg-icon' : ''">
+                        <img th:src="${cate.externalIcon} ? ${cate.icon} : @{/image(fname=${not #strings.isEmpty(cate.icon) ? cate.icon : 'default-category.svg'})}"
                              th:alt="${cate.catename}">
-                    </div>
+                    </a>
                     <div class="catalog-card-body">
-                        <h3 th:text="${cate.catename}">Tên danh mục</h3>
+                        <h3>
+                            <a th:href="@{/products(categoryId=${cate.cateid})}"
+                               th:text="${cate.catename}"
+                               style="color:#0f172a;text-decoration:none;">Tên danh mục</a>
+                        </h3>
                     </div>
                 </article>
             </div>

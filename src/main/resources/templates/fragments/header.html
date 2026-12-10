@@ -15,14 +15,10 @@
                   displayRole=${acc != null ? acc.roleName : (secPrincipal != null ? secPrincipal.roleName : 'USER')},
                   displayAvatar=${headerAvatarUrl != null ? headerAvatarUrl : (secPrincipal != null and not #strings.isEmpty(secPrincipal.images) ? secPrincipal.images : null)},
                   isAdmin=${(acc != null and acc.roleid == 1) or (secPrincipal != null and secPrincipal.roleid == 1)},
-                  isManager=${(acc != null and acc.roleid == 2) or (secPrincipal != null and secPrincipal.roleid == 2)},
-                  showAdminBrand=${!hasAuth || isAdmin}">
+                  isManager=${(acc != null and acc.roleid == 2) or (secPrincipal != null and secPrincipal.roleid == 2)}">
         <div class="container-fluid px-3 px-xl-4" style="max-width: 1400px;">
             <a class="navbar-brand d-flex align-items-center gap-2 fw-bold text-dark flex-shrink-0" th:href="@{/}">
-                <span th:if="${showAdminBrand}" class="app-brand-avatar" aria-hidden="true">
-                    <img th:src="${adminAvatarUrl}" alt="Avatar Admin">
-                </span>
-                <span th:if="${!showAdminBrand}" class="app-brand-mark" aria-hidden="true">
+                <span class="app-brand-mark" aria-hidden="true">
                     <i class="bi bi-layers-fill"></i>
                 </span>
                 <span style="letter-spacing: -0.02em;">ShopSpringBoot</span>
