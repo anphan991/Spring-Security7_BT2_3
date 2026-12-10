@@ -1,5 +1,9 @@
 .idea/
 .metadata/
+.settings/
+.classpath
+.factorypath
+.project
 Servers/
 target/
 .env
