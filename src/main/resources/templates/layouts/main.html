@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="vi"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout">
+<head>
+    <title layout:title-pattern="$CONTENT_TITLE - ShopSpringBoot">ShopSpringBoot</title>
+    <th:block th:replace="~{fragments/common-head :: commonAssets}"></th:block>
+    <link rel="stylesheet" th:href="@{/assets/css/site.css(v='20261210-v1')}">
+    <th:block layout:fragment="headExtra"></th:block>
+</head>
+<body class="d-flex flex-column min-vh-100"
+      th:classappend="${((currentPath == '/' or currentPath == '/index') and currentUser == null and (session == null or session.account == null)) ? 'landing-page' : ''}">
+
+    <header th:replace="~{fragments/header :: header}"></header>
+
+    <div class="app-main-wrap">
+        <th:block layout:fragment="content"></th:block>
+    </div>
+
+    <footer th:replace="~{fragments/footer :: footer}"></footer>
+
+    <th:block th:replace="~{fragments/common-head :: validationJs}"></th:block>
+    <th:block layout:fragment="scripts"></th:block>
+</body>
+</html>
