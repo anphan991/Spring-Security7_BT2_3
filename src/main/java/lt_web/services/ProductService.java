@@ -25,4 +25,16 @@ public interface ProductService {
     long countByUserId(int userId);
 
     Map<Integer, Long> countProductsByUsers();
+
+    default Page<ProductDTO> findAll(String keyword, int page, int size) {
+        return search(keyword, null, null, page, size);
+    }
+
+    default long countProducts() {
+        return count();
+    }
+
+    default long countByUser(Long userId) {
+        return userId == null ? 0L : countByUserId(userId.intValue());
+    }
 }

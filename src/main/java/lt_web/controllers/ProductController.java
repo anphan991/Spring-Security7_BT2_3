@@ -99,7 +99,7 @@ public class ProductController {
         return Constant.View.PRODUCT_LIST;
     }
 
-    @GetMapping({"/products/add", "/admin/product/add"})
+    @GetMapping({"/products/add", "/products/create", "/admin/product/add"})
     public String showAddForm(HttpServletRequest req, Model model) {
         if (SecurityUtils.resolveCurrentUser(req, userService) == null) {
             return "redirect:/login?requireAuth=1";
@@ -112,22 +112,27 @@ public class ProductController {
         return prepareForm(model, dto, "add", null);
     }
 
-    @PostMapping({"/products/add", "/admin/product/add"})
+    @PostMapping({"/products/add", "/products/create", "/admin/product/add"})
     public String handleAdd(
             @Valid @ModelAttribute("product") ProductDTO product,
             BindingResult bindingResult,
             @RequestParam(value = "imageFile", required = false) MultipartFile imageFile,
+            @RequestParam(value = "image", required = false) MultipartFile image,
             HttpServletRequest req,
             Model model) {
         User current = SecurityUtils.resolveCurrentUser(req, userService);
         if (current == null) {
             return "redirect:/login?requireAuth=1";
         }
+        if (product.getQuantity() == null) {
+            product.setQuantity(1);
+        }
         if (bindingResult.hasErrors()) {
             return prepareForm(model, product, "add", "Vui lòng kiểm tra lại thông tin sản phẩm.");
         }
+        MultipartFile effectiveImage = resolveUploadedImage(imageFile, image, product.getImage());
         try {
-            productService.create(product, imageFile, current);
+            productService.create(product, effectiveImage, current);
             return "redirect:/products?saved=1";
         } catch (IllegalStateException e) {
             bindingResult.rejectValue("images", "file.size", e.getMessage());
@@ -179,6 +184,7 @@ public class ProductController {
             @Valid @ModelAttribute("product") ProductDTO product,
             BindingResult bindingResult,
             @RequestParam(value = "imageFile", required = false) MultipartFile imageFile,
+            @RequestParam(value = "image", required = false) MultipartFile image,
             HttpServletRequest req,
             Model model) {
         User current = SecurityUtils.resolveCurrentUser(req, userService);
@@ -194,14 +200,18 @@ public class ProductController {
             return "redirect:/products?productError=forbidden";
         }
         product.setId(id);
+        if (product.getQuantity() == null) {
+            product.setQuantity(existing.getQuantity() != null ? existing.getQuantity() : 1);
+        }
         if (product.getImages() == null || product.getImages().isBlank()) {
             product.setImages(existing.getImages());
         }
         if (bindingResult.hasErrors()) {
             return prepareForm(model, product, "edit", "Vui lòng kiểm tra lại thông tin cập nhật.");
         }
+        MultipartFile effectiveImage = resolveUploadedImage(imageFile, image, product.getImage());
         try {
-            productService.update(id, product, imageFile, current, AdminAccess.isAdmin(req));
+            productService.update(id, product, effectiveImage, current, AdminAccess.isAdmin(req));
             return "redirect:/products?updated=1";
         } catch (IllegalStateException e) {
             bindingResult.rejectValue("images", "file.size", e.getMessage());
@@ -265,5 +275,15 @@ public class ProductController {
             return true;
         }
         return dto.getUserId() != null && dto.getUserId() == actor.getId();
+    }
+
+    private MultipartFile resolveUploadedImage(MultipartFile imageFile, MultipartFile image, MultipartFile dtoImage) {
+        if (imageFile != null && !imageFile.isEmpty()) {
+            return imageFile;
+        }
+        if (image != null && !image.isEmpty()) {
+            return image;
+        }
+        return (dtoImage != null && !dtoImage.isEmpty()) ? dtoImage : null;
     }
 }

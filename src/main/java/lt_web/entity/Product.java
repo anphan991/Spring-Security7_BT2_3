@@ -62,6 +62,10 @@ public class Product implements Serializable {
     @Column(length = 500)
     private String images;
 
+    @Size(max = 255, message = "Public ID ảnh không được vượt quá 255 ký tự.")
+    @Column(name = "image_public_id", length = 255)
+    private String imagePublicId;
+
     @Column(nullable = false)
     @Builder.Default
     private Integer status = 1;
@@ -93,7 +97,30 @@ public class Product implements Serializable {
         }
     }
 
+    public String getImageUrl() {
+        if (images == null) {
+            return null;
+        }
+        int sep = images.indexOf('|');
+        return sep >= 0 ? images.substring(0, sep) : images;
+    }
+
+    public void setImageUrl(String imageUrl) {
+        if (imageUrl == null) {
+            this.images = null;
+            return;
+        }
+        int sep = imageUrl.indexOf('|');
+        if (sep >= 0) {
+            this.images = imageUrl.substring(0, sep);
+            this.imagePublicId = imageUrl.substring(sep + 1);
+        } else {
+            this.images = imageUrl;
+        }
+    }
+
     public boolean isExternalImage() {
-        return images != null && (images.startsWith("http://") || images.startsWith("https://"));
+        String url = getImageUrl();
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
     }
 }

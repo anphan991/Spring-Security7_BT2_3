@@ -47,15 +47,18 @@ public class RegisterController {
     public String processRegister(
             @RequestParam(value = "username", required = false) String rawUsername,
             @RequestParam(value = "password", required = false) String password,
-            @RequestParam(value = "repassword", required = false) String repassword,
+            @RequestParam(value = "repassword", required = false) String rawRepassword,
+            @RequestParam(value = "confirmPassword", required = false) String confirmPassword,
             @RequestParam(value = "email", required = false) String rawEmail,
             @RequestParam(value = "fullname", required = false) String rawFullname,
+            @RequestParam(value = "fullName", required = false) String rawFullNameCamel,
             @RequestParam(value = "phone", required = false) String rawPhone,
             HttpServletRequest req,
             Model model) {
         String username = trim(rawUsername);
         String email = trim(rawEmail);
-        String fullname = trim(rawFullname);
+        String fullname = trim(rawFullname != null && !rawFullname.isBlank() ? rawFullname : rawFullNameCamel);
+        String repassword = rawRepassword != null ? rawRepassword : confirmPassword;
         String phone = trim(rawPhone);
 
         preserveFormFields(model, username, fullname, email, phone);

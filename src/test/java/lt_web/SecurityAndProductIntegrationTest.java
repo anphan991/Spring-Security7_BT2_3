@@ -20,8 +20,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.List;
+import lt_web.dto.ForgotPasswordDTO;
 import lt_web.dto.ProductDTO;
+import lt_web.dto.RegisterDTO;
+import lt_web.dto.ResetPasswordDTO;
 import lt_web.dto.UserDTO;
+import lt_web.dto.VerifyOtpDTO;
 import lt_web.entity.OtpToken;
 import lt_web.entity.Product;
 import lt_web.entity.User;
@@ -29,12 +33,14 @@ import lt_web.mapper.ProductMapper;
 import lt_web.mapper.UserMapper;
 import lt_web.repository.ProductJpaRepository;
 import lt_web.repository.UserJpaRepository;
+import lt_web.services.AuthService;
 import lt_web.services.EmailService;
 import lt_web.services.OtpService;
 import lt_web.services.ProductService;
 import lt_web.utils.CloudinaryService;
 import lt_web.utils.Constant;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -71,6 +77,9 @@ class SecurityAndProductIntegrationTest {
 
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private AuthService authService;
 
     @MockitoBean
     private EmailService emailService;
@@ -173,14 +182,19 @@ class SecurityAndProductIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?unactivated=true"));
 
+        ArgumentCaptor<String> activationOtpCaptor = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailService)
+                .sendActivationOtp(anyString(), anyString(), activationOtpCaptor.capture());
+
         OtpToken actToken = otpService.getLatestValidOtp(email, OtpToken.TYPE_ACTIVATION);
         assertNotNull(actToken);
+        assertTrue(actToken.getOtpHash().startsWith("$2"));
 
         mockMvc.perform(post("/verify-otp")
                         .with(csrf())
                         .param("email", email)
                         .param("type", OtpToken.TYPE_ACTIVATION)
-                        .param("otp", actToken.getOtpCode()))
+                        .param("otp", activationOtpCaptor.getValue()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?activated=1"));
 
@@ -198,14 +212,19 @@ class SecurityAndProductIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrlPattern("/verify-otp*"));
 
+        ArgumentCaptor<String> forgotOtpCaptor = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailService)
+                .sendForgotPasswordOtp(anyString(), anyString(), forgotOtpCaptor.capture());
+
         OtpToken forgotToken = otpService.getLatestValidOtp(email, OtpToken.TYPE_FORGOT_PASSWORD);
         assertNotNull(forgotToken);
+        assertTrue(forgotToken.getOtpHash().startsWith("$2"));
 
         MvcResult verifyForgot = mockMvc.perform(post("/verify-otp")
                         .with(csrf())
                         .param("email", email)
                         .param("type", "forgot")
-                        .param("otp", forgotToken.getOtpCode()))
+                        .param("otp", forgotOtpCaptor.getValue()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrlPattern("/reset-password*"))
                 .andReturn();
@@ -309,5 +328,139 @@ class SecurityAndProductIntegrationTest {
                 .andExpect(redirectedUrl("/products?deleted=1"));
 
         assertEquals(beforeUserCount, productService.countByUserId(user01.getId()));
+    }
+
+    @Test
+    void additionalPdfRoutesCountsAuthServiceAndCloudinaryDeleteWork() throws Exception {
+        // trang chu "/" cung cap userCount va productCount
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeExists("userCount", "productCount"));
+
+        // route /resend-register-otp khong can dang nhap
+        when(emailService.sendActivationOtp(anyString(), any(), anyString())).thenReturn(true);
+        mockMvc.perform(post("/resend-register-otp")
+                        .with(csrf())
+                        .param("email", "user01@gmail.com"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("/verify-otp*"));
+
+        // AuthService register -> verifyRegister -> forgotPassword -> verifyResetOtp -> resetPassword
+        String email = "authsvc_" + System.nanoTime() + "@example.com";
+        String username = "authsvc_" + System.nanoTime();
+        RegisterDTO regDto = RegisterDTO.builder()
+                .username(username)
+                .email(email)
+                .fullName("Auth Service User")
+                .password("pass123")
+                .confirmPassword("pass123")
+                .build();
+        authService.register(regDto);
+
+        ArgumentCaptor<String> regOtp = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailService, org.mockito.Mockito.atLeastOnce())
+                .sendActivationOtp(org.mockito.ArgumentMatchers.eq(email), anyString(), regOtp.capture());
+        assertTrue(authService.verifyRegister(email, regOtp.getValue()));
+
+        authService.forgotPassword(email);
+        ArgumentCaptor<String> resetOtp = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailService, org.mockito.Mockito.atLeastOnce())
+                .sendForgotPasswordOtp(org.mockito.ArgumentMatchers.eq(email), anyString(), resetOtp.capture());
+        assertTrue(authService.verifyResetOtp(email, resetOtp.getValue()));
+
+        ResetPasswordDTO resetDto = ResetPasswordDTO.builder()
+                .email(email)
+                .password("newpass999")
+                .confirmPassword("newpass999")
+                .build();
+        authService.resetPassword(resetDto.getEmail(), resetDto.getPassword());
+
+        // Dang nhap Admin va kiem tra /users/create (mac dinh mat khau 123456), /users/edit/{id}, /users/delete/{id}
+        MvcResult adminLogin = mockMvc.perform(post("/login")
+                        .with(csrf())
+                        .param("username", "admin")
+                        .param("password", "123456"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        MockHttpSession adminSession = (MockHttpSession) adminLogin.getRequest().getSession(false);
+
+        String createdUser = "created_" + System.nanoTime();
+        mockMvc.perform(post("/users/create")
+                        .with(csrf())
+                        .session(adminSession)
+                        .param("username", createdUser)
+                        .param("fullName", "Created Default Pass")
+                        .param("email", createdUser + "@example.com")
+                        .param("roleName", "ROLE_USER")
+                        .param("enabled", "true"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/users?userAdded=1"));
+
+        User newlyCreated = userJpaRepository.findByUserName(createdUser).orElseThrow();
+        assertTrue(newlyCreated.isEnabled());
+
+        // Dang nhap bang user vua tao voi mat khau mac dinh 123456
+        mockMvc.perform(post("/login")
+                        .with(csrf())
+                        .param("username", createdUser)
+                        .param("password", "123456"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/waiting"));
+
+        mockMvc.perform(get("/users/edit/" + newlyCreated.getId()).session(adminSession))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/users/delete/" + newlyCreated.getId())
+                        .with(csrf())
+                        .session(adminSession))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("/admin/category/list?userDeleted=1*"));
+
+        // Kiem tra /products/create va xoa anh Cloudinary khi update/delete
+        when(cloudinaryService.saveImageWithCloudFallback(any(MultipartFile.class), anyString(), anyInt()))
+                .thenReturn("https://res.cloudinary.com/demo/image/upload/v1/shopmvc/products/first.png")
+                .thenReturn("https://res.cloudinary.com/demo/image/upload/v2/shopmvc/products/second.png");
+        when(cloudinaryService.extractPublicIdFromUrl(anyString())).thenCallRealMethod();
+
+        MockMultipartFile firstFile = new MockMultipartFile("image", "first.png", "image/png", new byte[]{1, 2, 3});
+        mockMvc.perform(multipart("/products/create")
+                        .file(firstFile)
+                        .with(csrf())
+                        .session(adminSession)
+                        .param("name", "PDF Route Product")
+                        .param("description", "Created via /products/create")
+                        .param("price", "99000"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/products?saved=1"));
+
+        Product createdProd = productJpaRepository.findAll().stream()
+                .filter(p -> "PDF Route Product".equals(p.getName()))
+                .findFirst().orElseThrow();
+
+        MockMultipartFile secondFile = new MockMultipartFile("image", "second.png", "image/png", new byte[]{4, 5, 6});
+        mockMvc.perform(multipart("/products/edit/" + createdProd.getId())
+                        .file(secondFile)
+                        .with(csrf())
+                        .session(adminSession)
+                        .param("name", "PDF Route Product Updated")
+                        .param("price", "150000"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/products?updated=1"));
+
+        org.mockito.Mockito.verify(cloudinaryService).delete("shopmvc/products/first");
+
+        mockMvc.perform(post("/products/delete/" + createdProd.getId())
+                        .with(csrf())
+                        .session(adminSession))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/products?deleted=1"));
+
+        org.mockito.Mockito.verify(cloudinaryService).delete("shopmvc/products/second");
+
+        // verify ForgotPasswordDTO & VerifyOtpDTO instantiable
+        ForgotPasswordDTO fpDto = new ForgotPasswordDTO(email);
+        VerifyOtpDTO voDto = new VerifyOtpDTO(email, "123456");
+        assertEquals(email, fpDto.getEmail());
+        assertEquals("123456", voDto.getOtp());
     }
 }

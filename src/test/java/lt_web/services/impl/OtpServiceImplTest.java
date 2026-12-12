@@ -60,13 +60,25 @@ class OtpServiceImplTest {
 
         OtpToken latest = otpService.getLatestValidOtp("test@example.com", OtpToken.TYPE_ACTIVATION);
         assertNotNull(latest);
-        String secondCode = latest.getOtpCode();
+        assertTrue(latest.getOtpHash().startsWith("$2"));
+        String secondCode = emailService.lastOtpCode;
 
         // Old code is now invalid
         assertFalse(otpService.verifyActivationOtp("test@example.com", firstCode));
 
         // New code works
         assertTrue(otpService.verifyActivationOtp("test@example.com", secondCode));
+    }
+
+    @Test
+    void maxAttemptsLocksOtpAfterFiveWrongGuesses() {
+        String code = otpService.generateAndSendActivationOtp("lock@example.com", "Lock User");
+        String wrong = "000000".equals(code) ? "111111" : "000000";
+
+        for (int i = 0; i < OtpServiceImpl.MAX_ATTEMPTS; i++) {
+            assertFalse(otpService.verifyActivationOtp("lock@example.com", wrong));
+        }
+        assertFalse(otpService.verifyActivationOtp("lock@example.com", code));
     }
 
     @Test
@@ -156,16 +168,27 @@ class OtpServiceImplTest {
                 }
             }
         }
+        @Override
+        public void updateAttempts(int id, int attempts) {
+            for (OtpToken t : tokens) {
+                if (t.getId() == id) {
+                    t.setAttempts(attempts);
+                    return;
+                }
+            }
+        }
     }
 
     private static final class MockEmailService implements EmailService {
         private boolean sent = false;
         private String lastToEmail;
+        private String lastOtpCode;
 
         @Override
         public boolean sendActivationOtp(String toEmail, String fullName, String otpCode) {
             this.sent = true;
             this.lastToEmail = toEmail;
+            this.lastOtpCode = otpCode;
             return true;
         }
 
@@ -173,6 +196,7 @@ class OtpServiceImplTest {
         public boolean sendForgotPasswordOtp(String toEmail, String fullName, String otpCode) {
             this.sent = true;
             this.lastToEmail = toEmail;
+            this.lastOtpCode = otpCode;
             return true;
         }
 
@@ -180,6 +204,7 @@ class OtpServiceImplTest {
         public boolean sendEmailChangeOtp(String toEmail, String fullName, String otpCode) {
             this.sent = true;
             this.lastToEmail = toEmail;
+            this.lastOtpCode = otpCode;
             return true;
         }
 
@@ -187,6 +212,7 @@ class OtpServiceImplTest {
         public boolean sendOtp(String toEmail, String subject, String title, String otpCode, String instruction) {
             this.sent = true;
             this.lastToEmail = toEmail;
+            this.lastOtpCode = otpCode;
             return true;
         }
     }

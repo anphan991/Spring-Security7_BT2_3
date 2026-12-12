@@ -43,9 +43,11 @@ public class ResetPasswordController {
     public String processResetPassword(
             @RequestParam(value = "otp", required = false) String otp,
             @RequestParam(value = "password", required = false) String password,
-            @RequestParam(value = "repassword", required = false) String repassword,
+            @RequestParam(value = "repassword", required = false) String rawRepassword,
+            @RequestParam(value = "confirmPassword", required = false) String confirmPassword,
             HttpServletRequest req,
             Model model) {
+        String repassword = rawRepassword != null ? rawRepassword : confirmPassword;
         String email = resolveEmail(req);
         if (email == null || email.isBlank()) {
             return "redirect:/forgot-password";

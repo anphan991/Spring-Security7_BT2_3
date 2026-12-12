@@ -25,7 +25,9 @@ import lombok.Setter;
 @NoArgsConstructor
 public class OtpToken implements Serializable {
     public static final String TYPE_ACTIVATION = "ACTIVATION";
+    public static final String TYPE_REGISTER = "REGISTER";
     public static final String TYPE_FORGOT_PASSWORD = "FORGOT_PASSWORD";
+    public static final String TYPE_RESET_PASSWORD = "RESET_PASSWORD";
     public static final String TYPE_EMAIL_CHANGE = "EMAIL_CHANGE";
 
     @Id
@@ -33,17 +35,23 @@ public class OtpToken implements Serializable {
     @Column(name = "id")
     private int id;
 
-    @Column(name = "email", nullable = false, length = 100)
+    @Column(name = "email", nullable = false, length = 150)
     private String email;
 
-    @Column(name = "otp_code", nullable = false, length = 10)
+    @Column(name = "otp_code", nullable = false, length = 100)
     private String otpCode;
 
-    @Column(name = "otp_type", nullable = false, length = 20)
+    @Column(name = "otp_hash", length = 100)
+    private String otpHash;
+
+    @Column(name = "otp_type", nullable = false, length = 30)
     private String otpType;
 
     @Column(name = "expires_at", nullable = false)
     private LocalDateTime expiresAt;
+
+    @Column(name = "attempts", nullable = false)
+    private int attempts = 0;
 
     @Column(name = "is_used", nullable = false)
     private boolean used = false;
@@ -54,10 +62,20 @@ public class OtpToken implements Serializable {
     public OtpToken(String email, String otpCode, String otpType, LocalDateTime expiresAt) {
         this.email = email;
         this.otpCode = otpCode;
+        this.otpHash = otpCode;
         this.otpType = otpType;
         this.expiresAt = expiresAt;
+        this.attempts = 0;
         this.used = false;
         this.createdAt = LocalDateTime.now();
+    }
+
+    public String getType() {
+        return otpType;
+    }
+
+    public void setType(String type) {
+        this.otpType = type;
     }
 
     public boolean isExpired() {

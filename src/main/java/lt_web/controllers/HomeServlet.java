@@ -64,6 +64,21 @@ public class HomeServlet {
         }
 
         User currentUser = SecurityUtils.resolveCurrentUser(request, userService);
+        long userCount = 0;
+        long productCount = 0;
+        try {
+            if (userService != null) {
+                userCount = userService.count();
+            }
+            if (productService != null) {
+                productCount = productService.count();
+            }
+        } catch (Exception e) {
+            LOGGER.warn("Không thể tải số liệu tổng quan", e);
+        }
+        model.addAttribute("userCount", userCount);
+        model.addAttribute("productCount", productCount);
+
         boolean authenticated = currentUser != null;
         if (!authenticated && !"/home".equals(path)) {
             model.addAttribute("latestVideos", List.of());

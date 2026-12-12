@@ -83,7 +83,10 @@ public class ProductServiceImpl implements ProductService {
 
         String uploadedImage = uploadProductImage(imageFile);
         if (uploadedImage != null) {
-            entity.setImages(uploadedImage);
+            entity.setImageUrl(uploadedImage);
+            if (entity.getImagePublicId() == null) {
+                entity.setImagePublicId(cloudinaryService.extractPublicIdFromUrl(uploadedImage));
+            }
         } else if (entity.getImages() == null || entity.getImages().isBlank()) {
             entity.setImages(DEFAULT_PRODUCT_IMAGE);
         }
@@ -106,6 +109,9 @@ public class ProductServiceImpl implements ProductService {
         }
 
         String oldImage = existing.getImages();
+        String oldPublicId = existing.getImagePublicId() != null && !existing.getImagePublicId().isBlank()
+                ? existing.getImagePublicId()
+                : cloudinaryService.extractPublicIdFromUrl(oldImage);
         productMapper.updateEntityFromDto(dto, existing);
         existing.setCategory(resolveCategory(dto.getCategoryId()));
         if (existing.getStatus() == null) {
@@ -114,8 +120,11 @@ public class ProductServiceImpl implements ProductService {
 
         String uploadedImage = uploadProductImage(imageFile);
         if (uploadedImage != null) {
-            existing.setImages(uploadedImage);
-            deleteOldLocalImage(oldImage);
+            existing.setImageUrl(uploadedImage);
+            if (existing.getImagePublicId() == null || existing.getImagePublicId().equals(oldPublicId)) {
+                existing.setImagePublicId(cloudinaryService.extractPublicIdFromUrl(uploadedImage));
+            }
+            deleteOldImage(oldImage, oldPublicId);
         } else if (existing.getImages() == null || existing.getImages().isBlank()) {
             existing.setImages((oldImage != null && !oldImage.isBlank()) ? oldImage : DEFAULT_PRODUCT_IMAGE);
         }
@@ -137,8 +146,11 @@ public class ProductServiceImpl implements ProductService {
             throw new SecurityException("Bạn không có quyền xóa sản phẩm này.");
         }
         String oldImage = existing.getImages();
+        String oldPublicId = existing.getImagePublicId() != null && !existing.getImagePublicId().isBlank()
+                ? existing.getImagePublicId()
+                : cloudinaryService.extractPublicIdFromUrl(oldImage);
         productRepo.delete(existing);
-        deleteOldLocalImage(oldImage);
+        deleteOldImage(oldImage, oldPublicId);
         return true;
     }
 
@@ -201,7 +213,10 @@ public class ProductServiceImpl implements ProductService {
         return product.getUser() != null && product.getUser().getId() == actor.getId();
     }
 
-    private void deleteOldLocalImage(String oldImage) {
+    private void deleteOldImage(String oldImage, String oldPublicId) {
+        if (oldPublicId != null && !oldPublicId.isBlank()) {
+            cloudinaryService.delete(oldPublicId);
+        }
         if (oldImage != null && !oldImage.isBlank() && !DEFAULT_PRODUCT_IMAGE.equals(oldImage)
                 && !oldImage.startsWith("http://") && !oldImage.startsWith("https://")) {
             FileStorage.deleteQuietly(oldImage);

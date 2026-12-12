@@ -20,4 +20,18 @@ public class LoginDTO {
     private String password;
 
     private boolean remember;
+
+    /**
+     * Trả về chuỗi đăng nhập cho các biểu mẫu dùng tên trường {@code username}.
+     */
+    public String getUsername() {
+        return login;
+    }
+
+    /**
+     * Gán chuỗi đăng nhập qua thuộc tính {@code username} tương thích form chuẩn Spring Security.
+     */
+    public void setUsername(String username) {
+        this.login = username;
+    }
 }

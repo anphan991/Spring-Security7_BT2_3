@@ -1,5 +1,6 @@
 package lt_web.utils;
 
+import com.cloudinary.Cloudinary;
 import jakarta.servlet.http.Part;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -47,6 +48,12 @@ public class CloudinaryService {
     private final String apiSecret;
     private final String uploadPreset;
     private final String folder;
+    private Cloudinary cloudinary;
+
+    @Autowired(required = false)
+    public void setCloudinary(Cloudinary cloudinary) {
+        this.cloudinary = cloudinary;
+    }
 
     public CloudinaryService() {
         Properties props = loadProperties();
@@ -212,6 +219,80 @@ public class CloudinaryService {
             return localName;
         }
         throw new IOException(result.getErrorMessage());
+    }
+
+    /**
+     * Upload ảnh lên Cloudinary (hoặc fallback cục bộ) và trả về cặp URL cùng {@code publicId}.
+     */
+    public CloudinaryUploadResult upload(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Chưa chọn ảnh");
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || !contentType.startsWith("image/")) {
+            throw new IllegalArgumentException("Chỉ cho phép file hình ảnh");
+        }
+        try {
+            UploadResult res = uploadImage(file, "shopmvc/products");
+            if (res.isSuccess()) {
+                return new CloudinaryUploadResult(res.getSecureUrl(), res.getPublicId());
+            }
+            if (res.isNetworkFailure() || !isConfigured()) {
+                String local = saveImageWithCloudFallback(file, "shopmvc/products", 500);
+                return new CloudinaryUploadResult(local, local);
+            }
+            throw new IllegalStateException(res.getErrorMessage() != null ? res.getErrorMessage() : "Upload Cloudinary thất bại");
+        } catch (IOException e) {
+            throw new IllegalStateException("Upload Cloudinary thất bại", e);
+        }
+    }
+
+    /**
+     * Xóa ảnh theo {@code publicId} trên Cloudinary hoặc tệp cục bộ nếu không phải tài nguyên cloud.
+     */
+    public boolean delete(String publicId) {
+        if (publicId == null || publicId.isBlank()) {
+            return false;
+        }
+        String cleanId = publicId.trim();
+        if (!isConfigured()) {
+            FileStorage.deleteQuietly(cleanId);
+            return false;
+        }
+        try {
+            Cloudinary client = this.cloudinary != null
+                    ? this.cloudinary
+                    : new Cloudinary(Map.of("cloud_name", cloudName, "api_key", apiKey, "api_secret", apiSecret, "secure", true));
+            client.uploader().destroy(cleanId, Map.of("resource_type", "image"));
+            return true;
+        } catch (Exception e) {
+            LOGGER.warn("Không thể xóa ảnh Cloudinary publicId={}: {}", cleanId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Tách {@code publicId} từ URL Cloudinary chuẩn ({@code .../upload/v.../folder/file.ext}).
+     */
+    public String extractPublicIdFromUrl(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            return null;
+        }
+        String url = imageUrl.trim();
+        int sep = url.indexOf('|');
+        if (sep >= 0 && sep + 1 < url.length()) {
+            return url.substring(sep + 1);
+        }
+        int marker = url.indexOf("/upload/");
+        if (marker < 0) {
+            return null;
+        }
+        String afterUpload = url.substring(marker + "/upload/".length());
+        if (afterUpload.matches("^v\\d+/.*")) {
+            afterUpload = afterUpload.substring(afterUpload.indexOf('/') + 1);
+        }
+        int dot = afterUpload.lastIndexOf('.');
+        return dot > 0 ? afterUpload.substring(0, dot) : afterUpload;
     }
 
     private String saveLocalBytes(byte[] bytes, String fileName, boolean isVideo) throws IOException {

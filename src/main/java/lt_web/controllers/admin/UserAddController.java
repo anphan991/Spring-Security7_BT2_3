@@ -37,7 +37,7 @@ public class UserAddController {
         this.cloudinaryService = cloudinaryService;
     }
 
-    @GetMapping({"/admin/user/add", "/users/add"})
+    @GetMapping({"/admin/user/add", "/users/add", "/users/create"})
     public String showAddUser(
             @RequestParam(value = "returnTo", required = false) String returnTo,
             HttpServletRequest req,
@@ -51,14 +51,17 @@ public class UserAddController {
         return showForm(model, user, null, null, returnTo);
     }
 
-    @PostMapping({"/admin/user/add", "/users/add"})
+    @PostMapping({"/admin/user/add", "/users/add", "/users/create"})
     public String handleAddUser(
             @RequestParam(value = "username", required = false) String rawUsername,
             @RequestParam(value = "fullname", required = false) String rawFullname,
+            @RequestParam(value = "fullName", required = false) String rawFullNameCamel,
             @RequestParam(value = "email", required = false) String rawEmail,
             @RequestParam(value = "phone", required = false) String rawPhone,
             @RequestParam(value = "roleid", required = false) String rawRoleId,
+            @RequestParam(value = "roleName", required = false) String rawRoleName,
             @RequestParam(value = "status", required = false) String rawStatus,
+            @RequestParam(value = "enabled", required = false) Boolean enabledParam,
             @RequestParam(value = "password", required = false) String password,
             @RequestParam(value = "images", required = false) MultipartFile imagesFile,
             @RequestParam(value = "returnTo", required = false) String returnTo,
@@ -69,14 +72,14 @@ public class UserAddController {
         }
 
         String username = trim(rawUsername);
-        String fullname = trim(rawFullname);
+        String fullname = trim(rawFullname != null && !rawFullname.isBlank() ? rawFullname : rawFullNameCamel);
         User user = new User();
         user.setUserName(username);
         user.setFullName(fullname);
         user.setEmail(trimOrNull(rawEmail));
         user.setPhone(trimOrNull(rawPhone));
-        user.setRoleid(parseRole(rawRoleId));
-        user.setStatus(parseStatus(rawStatus));
+        user.setRoleid(parseRole(rawRoleId, rawRoleName));
+        user.setStatus(parseStatus(rawStatus, enabledParam));
 
         Map<String, String> errors = new LinkedHashMap<>();
         if (username.isBlank()) {
@@ -95,9 +98,8 @@ public class UserAddController {
         if (user.getPhone() != null && !ValidationUtil.isValidPhone(user.getPhone())) {
             errors.put("phone", "Số điện thoại phải gồm 9-15 chữ số hợp lệ.");
         }
-        if (password == null || password.isBlank()) {
-            errors.put("password", "Mật khẩu không được để trống.");
-        } else if (!ValidationUtil.isValidPassword(password)) {
+        String effectivePassword = (password == null || password.isBlank()) ? "123456" : password;
+        if (password != null && !password.isBlank() && !ValidationUtil.isValidPassword(password)) {
             errors.put("password", "Mật khẩu phải từ 6 đến 100 ký tự.");
         }
 
@@ -131,9 +133,12 @@ public class UserAddController {
         }
 
         try {
-            userService.create(user, password);
+            userService.create(user, effectivePassword);
             if ("users".equalsIgnoreCase(returnTo)) {
                 return "redirect:/admin/user/list?userAdded=1";
+            }
+            if (req.getRequestURI() != null && req.getRequestURI().endsWith("/users/create")) {
+                return "redirect:/users?userAdded=1";
             }
             return "redirect:/admin/category/list?userAdded=1#users-section";
         } catch (DataAccessException e) {
@@ -157,7 +162,17 @@ public class UserAddController {
         return Constant.View.ADMIN_USER_FORM;
     }
 
-    private int parseRole(String value) {
+    private int parseRole(String value, String roleName) {
+        if (roleName != null && !roleName.isBlank()) {
+            String clean = roleName.trim().toUpperCase().replaceFirst("^ROLE_", "");
+            if ("ADMIN".equals(clean)) {
+                return 1;
+            }
+            if ("MANAGER".equals(clean)) {
+                return 2;
+            }
+            return 5;
+        }
         if (value == null || value.isBlank()) {
             return 5;
         }
@@ -169,8 +184,14 @@ public class UserAddController {
         }
     }
 
-    private int parseStatus(String value) {
-        return "0".equals(trim(value)) ? 0 : 1;
+    private int parseStatus(String value, Boolean enabledParam) {
+        if (value != null && !value.isBlank()) {
+            return "0".equals(trim(value)) ? 0 : 1;
+        }
+        if (enabledParam != null) {
+            return enabledParam ? 1 : 0;
+        }
+        return 1;
     }
 
     private String trim(String value) {

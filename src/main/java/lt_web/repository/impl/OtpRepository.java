@@ -79,4 +79,18 @@ public class OtpRepository implements IOtpRepository {
             throw new DataAccessException("Không thể vô hiệu hóa mã OTP cũ.", e);
         }
     }
+
+    @Override
+    @Transactional
+    public void updateAttempts(int id, int attempts) {
+        try {
+            OtpToken token = enma.find(OtpToken.class, id);
+            if (token != null) {
+                token.setAttempts(attempts);
+                enma.flush();
+            }
+        } catch (Exception e) {
+            throw new DataAccessException("Không thể cập nhật số lần nhập OTP.", e);
+        }
+    }
 }

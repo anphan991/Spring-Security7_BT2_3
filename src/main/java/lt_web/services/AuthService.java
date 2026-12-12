@@ -1,22 +1,21 @@
 package lt_web.services;
 
+import lt_web.dto.RegisterDTO;
 import lt_web.models.LoginModel;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 
-@Service
-public class AuthService {
-    private final UserService userService;
+/**
+ * Nghiệp vụ đăng ký, kích hoạt OTP, quên/đặt lại mật khẩu và kiểm tra đăng nhập.
+ */
+public interface AuthService {
+    void register(RegisterDTO dto);
 
-    @Autowired
-    public AuthService(UserService userService) {
-        this.userService = userService;
-    }
+    boolean verifyRegister(String email, String otp);
 
-    public boolean isValid(LoginModel login) {
-        if (login == null) {
-            return false;
-        }
-        return userService.login(login.username(), login.password()) != null;
-    }
+    void forgotPassword(String email);
+
+    boolean verifyResetOtp(String email, String otp);
+
+    void resetPassword(String email, String password);
+
+    boolean isValid(LoginModel login);
 }

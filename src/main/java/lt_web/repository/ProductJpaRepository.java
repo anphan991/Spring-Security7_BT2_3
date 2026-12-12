@@ -26,6 +26,15 @@ public interface ProductJpaRepository extends JpaRepository<Product, Long> {
 
     long countByUserId(int userId);
 
+    Page<Product> findByUserId(int userId, Pageable pageable);
+
+    @Query("""
+            SELECT p FROM Product p JOIN FETCH p.user u
+            WHERE LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(p.description, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+            """)
+    Page<Product> search(@Param("keyword") String keyword, Pageable pageable);
+
     @Query("SELECT p.user.id, COUNT(p) FROM Product p GROUP BY p.user.id")
     List<Object[]> countProductsGroupedByUser();
 }

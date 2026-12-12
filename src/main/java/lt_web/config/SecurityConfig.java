@@ -34,6 +34,7 @@ import org.springframework.security.web.authentication.SavedRequestAwareAuthenti
 import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
@@ -62,6 +63,11 @@ public class SecurityConfig {
     }
 
     @Bean
+    public HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         RememberTokenSecurityFilter rememberTokenFilter = new RememberTokenSecurityFilter(rememberMeService);
 
@@ -75,6 +81,7 @@ public class SecurityConfig {
                                 "/verify-otp",
                                 "/resend-otp",
                                 "/register/resend-otp",
+                                "/resend-register-otp",
                                 "/forgot-password",
                                 "/reset-password",
                                 "/access-denied",
@@ -110,6 +117,10 @@ public class SecurityConfig {
                         .permitAll()
                 )
                 .exceptionHandling(ex -> ex.accessDeniedPage("/access-denied"))
+                .sessionManagement(session -> session
+                        .maximumSessions(1)
+                        .maxSessionsPreventsLogin(false)
+                )
                 .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/h2-console/**"))
                 .addFilterBefore(rememberTokenFilter, AnonymousAuthenticationFilter.class)

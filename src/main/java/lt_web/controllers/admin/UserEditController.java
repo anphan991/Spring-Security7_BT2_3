@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
@@ -39,8 +40,9 @@ public class UserEditController {
         this.cloudinaryService = cloudinaryService;
     }
 
-    @GetMapping({"/admin/user/edit", "/users/edit"})
+    @GetMapping({"/admin/user/edit", "/users/edit", "/users/edit/{id}"})
     public String showEditUser(
+            @PathVariable(value = "id", required = false) String pathId,
             @RequestParam(value = "id", required = false) String idParam,
             @RequestParam(value = "returnTo", required = false) String returnTo,
             HttpServletRequest req,
@@ -48,21 +50,25 @@ public class UserEditController {
         if (!AdminAccess.isAdmin(req)) {
             return "redirect:/admin/category/list?forbidden=1#users-section";
         }
-        User user = userService.get(parseId(idParam));
+        User user = userService.get(parseId(pathId != null ? pathId : idParam));
         if (user == null) {
             return redirectWithParam(returnTo, "userError=missing");
         }
         return showForm(model, user, null, null, returnTo);
     }
 
-    @PostMapping({"/admin/user/edit", "/users/edit"})
+    @PostMapping({"/admin/user/edit", "/users/edit", "/users/edit/{id}"})
     public String handleEditUser(
+            @PathVariable(value = "id", required = false) String pathId,
             @RequestParam(value = "id", required = false) String idParam,
             @RequestParam(value = "fullname", required = false) String rawFullname,
+            @RequestParam(value = "fullName", required = false) String rawFullNameCamel,
             @RequestParam(value = "email", required = false) String rawEmail,
             @RequestParam(value = "phone", required = false) String rawPhone,
             @RequestParam(value = "roleid", required = false) String rawRoleId,
+            @RequestParam(value = "roleName", required = false) String rawRoleName,
             @RequestParam(value = "status", required = false) String rawStatus,
+            @RequestParam(value = "enabled", required = false) Boolean enabledParam,
             @RequestParam(value = "password", required = false) String password,
             @RequestParam(value = "images", required = false) MultipartFile imagesFile,
             @RequestParam(value = "returnTo", required = false) String returnTo,
@@ -72,21 +78,21 @@ public class UserEditController {
             return "redirect:/admin/category/list?forbidden=1#users-section";
         }
 
-        int id = parseId(idParam);
+        int id = parseId(pathId != null ? pathId : idParam);
         User existing = userService.get(id);
         if (existing == null) {
             return redirectWithParam(returnTo, "userError=missing");
         }
 
-        String fullname = trim(rawFullname);
+        String fullname = trim(rawFullname != null && !rawFullname.isBlank() ? rawFullname : rawFullNameCamel);
         User user = new User();
         user.setId(existing.getId());
         user.setUserName(existing.getUserName());
         user.setFullName(fullname);
         user.setEmail(trimOrNull(rawEmail));
         user.setPhone(trimOrNull(rawPhone));
-        user.setRoleid(parseRole(rawRoleId));
-        user.setStatus(parseStatus(rawStatus, existing.getStatus()));
+        user.setRoleid(parseRole(rawRoleId, rawRoleName));
+        user.setStatus(parseStatus(rawStatus, enabledParam, existing.getStatus()));
         user.setAvatar(existing.getAvatar());
 
         User current = SecurityUtils.resolveCurrentUser(req, userService);
@@ -185,7 +191,17 @@ public class UserEditController {
         }
     }
 
-    private int parseRole(String value) {
+    private int parseRole(String value, String roleName) {
+        if (roleName != null && !roleName.isBlank()) {
+            String clean = roleName.trim().toUpperCase().replaceFirst("^ROLE_", "");
+            if ("ADMIN".equals(clean)) {
+                return 1;
+            }
+            if ("MANAGER".equals(clean)) {
+                return 2;
+            }
+            return 5;
+        }
         if (value == null || value.isBlank()) {
             return 5;
         }
@@ -197,11 +213,14 @@ public class UserEditController {
         }
     }
 
-    private Integer parseStatus(String value, Integer fallback) {
-        if (value == null || value.isBlank()) {
-            return fallback == null ? 1 : fallback;
+    private Integer parseStatus(String value, Boolean enabledParam, Integer fallback) {
+        if (value != null && !value.isBlank()) {
+            return "0".equals(value.trim()) ? 0 : 1;
         }
-        return "0".equals(value.trim()) ? 0 : 1;
+        if (enabledParam != null) {
+            return enabledParam ? 1 : 0;
+        }
+        return fallback == null ? 1 : fallback;
     }
 
     private String trim(String value) {

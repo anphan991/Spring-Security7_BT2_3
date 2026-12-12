@@ -27,14 +27,14 @@ public class ResendOtpController {
         this.userService = userService;
     }
 
-    @GetMapping({"/resend-otp", "/register/resend-otp"})
+    @GetMapping({"/resend-otp", "/register/resend-otp", "/resend-register-otp"})
     public String resendGet(
             @RequestParam(value = "email", required = false) String email,
             @RequestParam(value = "type", required = false) String type) {
         return processResend(email, type);
     }
 
-    @PostMapping({"/resend-otp", "/register/resend-otp"})
+    @PostMapping({"/resend-otp", "/register/resend-otp", "/resend-register-otp"})
     public String resendPost(
             @RequestParam(value = "email", required = false) String email,
             @RequestParam(value = "type", required = false) String type) {

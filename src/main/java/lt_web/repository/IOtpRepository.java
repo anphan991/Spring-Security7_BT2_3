@@ -8,4 +8,7 @@ public interface IOtpRepository {
     OtpToken findLatestValid(String email, String otpType, LocalDateTime now);
     void markUsed(int id);
     void invalidatePrevious(String email, String otpType);
+
+    default void updateAttempts(int id, int attempts) {
+    }
 }

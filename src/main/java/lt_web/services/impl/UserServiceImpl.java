@@ -17,6 +17,9 @@ import lt_web.security.LegacyAwarePasswordEncoder;
 import lt_web.services.UserService;
 import lt_web.utils.PasswordHasher;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -330,6 +333,123 @@ public class UserServiceImpl implements UserService {
             }
         }
         return map;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<UserDTO> findAll(String keyword, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.max(size, 1);
+        List<User> list = search(keyword, null, safePage, safeSize);
+        long total = countSearch(keyword, null);
+        Map<Integer, Long> counts = countProductsByUsers();
+        List<UserDTO> dtos = list.stream().map(u -> {
+            UserDTO dto = toDto(u);
+            if (dto != null) {
+                dto.setProductCount(counts.getOrDefault(u.getId(), 0L));
+            }
+            return dto;
+        }).toList();
+        return new PageImpl<>(dtos, PageRequest.of(safePage, safeSize), total);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserDTO findById(Long id) {
+        if (id == null) {
+            throw new IllegalArgumentException("User không tồn tại");
+        }
+        User user = get(id.intValue());
+        if (user == null) {
+            throw new IllegalArgumentException("User không tồn tại");
+        }
+        UserDTO dto = toDto(user);
+        if (dto != null && productRepo != null) {
+            dto.setProductCount(productRepo.countByUserId(user.getId()));
+        }
+        return dto;
+    }
+
+    @Override
+    public UserDTO create(UserDTO dto) {
+        if (dto == null) {
+            throw new IllegalArgumentException("Thông tin tài khoản không hợp lệ");
+        }
+        if (checkExistUsername(dto.getUsername())) {
+            throw new IllegalArgumentException("Username đã tồn tại");
+        }
+        if (dto.getEmail() != null && !dto.getEmail().isBlank() && checkExistEmail(dto.getEmail())) {
+            throw new IllegalArgumentException("Email đã tồn tại");
+        }
+        User entity = userMapper != null ? userMapper.toEntity(dto) : new User();
+        entity.setUserName(dto.getUsername().trim());
+        entity.setEmail(dto.getEmail() == null ? null : dto.getEmail().trim());
+        entity.setFullName(dto.getFullName() == null ? null : dto.getFullName().trim());
+        entity.setPhone(dto.getPhone() == null ? null : dto.getPhone().trim());
+        entity.setEnabled(dto.isEnabled());
+        int resolvedRoleId = resolveRoleId(dto.getRoleName(), dto.getRoleid());
+        entity.setRoleid(resolvedRoleId);
+        assignRoleById(entity, resolvedRoleId);
+        create(entity, "123456");
+        return toDto(entity);
+    }
+
+    @Override
+    public UserDTO update(Long id, UserDTO dto) {
+        if (id == null || dto == null) {
+            throw new IllegalArgumentException("User không tồn tại");
+        }
+        User existing = get(id.intValue());
+        if (existing == null) {
+            throw new IllegalArgumentException("User không tồn tại");
+        }
+        if (dto.getEmail() != null && !dto.getEmail().isBlank() && checkExistEmail(dto.getEmail(), existing.getId())) {
+            throw new IllegalArgumentException("Email đã tồn tại");
+        }
+        if (userMapper != null) {
+            userMapper.updateEntityFromDto(dto, existing);
+        } else {
+            existing.setEmail(dto.getEmail());
+            existing.setFullName(dto.getFullName());
+            existing.setPhone(dto.getPhone());
+        }
+        existing.setEnabled(dto.isEnabled());
+        if (dto.getRoleName() != null && !dto.getRoleName().isBlank()) {
+            int resolvedRoleId = resolveRoleId(dto.getRoleName(), existing.getRoleid());
+            existing.setRoleid(resolvedRoleId);
+            assignRoleById(existing, resolvedRoleId);
+        }
+        update(existing, null);
+        return toDto(get(existing.getId()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countUsers() {
+        return count();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countProducts(Long userId) {
+        if (userId == null || productRepo == null) {
+            return 0L;
+        }
+        return productRepo.countByUserId(userId.intValue());
+    }
+
+    private int resolveRoleId(String roleName, Integer fallbackRoleId) {
+        if (roleName != null && !roleName.isBlank()) {
+            String clean = roleName.trim().toUpperCase(Locale.ROOT).replaceFirst("^ROLE_", "");
+            if ("ADMIN".equals(clean)) {
+                return 1;
+            }
+            if ("MANAGER".equals(clean)) {
+                return 2;
+            }
+            return 5;
+        }
+        return fallbackRoleId != null && (fallbackRoleId == 1 || fallbackRoleId == 2) ? fallbackRoleId : 5;
     }
 
     private String encodePassword(String rawPassword) {

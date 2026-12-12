@@ -12,6 +12,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.springframework.web.multipart.MultipartFile;
 
 @Getter
 @Setter
@@ -34,10 +35,14 @@ public class ProductDTO {
 
     @NotNull(message = "Số lượng tồn kho không được để trống.")
     @Min(value = 0, message = "Số lượng tồn kho phải lớn hơn hoặc bằng 0.")
-    private Integer quantity;
+    @Builder.Default
+    private Integer quantity = 1;
 
     private String images;
-    private Integer status;
+    private String imagePublicId;
+    private MultipartFile image;
+    @Builder.Default
+    private Integer status = 1;
     private Integer userId;
     private String username;
     private String userFullName;
@@ -45,7 +50,36 @@ public class ProductDTO {
     private String categoryName;
     private LocalDateTime createdAt;
 
+    /**
+     * Trả về URL ảnh hiển thị (cắt phần {@code |publicId} nếu chuỗi ảnh lưu theo định dạng kết hợp).
+     */
+    public String getImageUrl() {
+        if (images == null) {
+            return null;
+        }
+        int sep = images.indexOf('|');
+        return sep >= 0 ? images.substring(0, sep) : images;
+    }
+
+    /**
+     * Gán URL ảnh hiển thị và tách {@code publicId} nếu giá trị chứa {@code |}.
+     */
+    public void setImageUrl(String imageUrl) {
+        if (imageUrl == null) {
+            this.images = null;
+            return;
+        }
+        int sep = imageUrl.indexOf('|');
+        if (sep >= 0) {
+            this.images = imageUrl.substring(0, sep);
+            this.imagePublicId = imageUrl.substring(sep + 1);
+        } else {
+            this.images = imageUrl;
+        }
+    }
+
     public boolean isExternalImage() {
-        return images != null && (images.startsWith("http://") || images.startsWith("https://"));
+        String url = getImageUrl();
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
     }
 }

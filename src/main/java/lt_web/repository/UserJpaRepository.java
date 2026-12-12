@@ -16,6 +16,16 @@ public interface UserJpaRepository extends JpaRepository<User, Integer> {
 
     Optional<User> findFirstByUserName(String userName);
 
+    Optional<User> findByUserName(String userName);
+
+    Optional<User> findByEmail(String email);
+
+    Optional<User> findByUserNameOrEmail(String userName, String email);
+
+    boolean existsByUserName(String userName);
+
+    boolean existsByEmail(String email);
+
     Optional<User> findFirstByUserNameIgnoreCase(String userName);
 
     boolean existsByEmailIgnoreCase(String email);
@@ -57,4 +67,14 @@ public interface UserJpaRepository extends JpaRepository<User, Integer> {
     long countByRoleid(Integer roleid);
 
     long countByStatus(Integer status);
+
+    @Query("SELECT COUNT(p) FROM Product p WHERE p.user.id = :userId")
+    long countProductsByUserId(@Param("userId") int userId);
+
+    @Query("""
+            SELECT u.id AS id, COUNT(p.id) AS productCount
+            FROM User u LEFT JOIN u.products p
+            GROUP BY u.id
+            """)
+    List<Object[]> countProductsForUsers();
 }

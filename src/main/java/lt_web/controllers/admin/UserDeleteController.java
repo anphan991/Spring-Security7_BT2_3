@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -28,8 +29,9 @@ public class UserDeleteController {
         this.userService = userService;
     }
 
-    @GetMapping("/admin/user/delete")
+    @GetMapping({"/admin/user/delete", "/users/delete", "/users/delete/{id}"})
     public String showDeleteConfirmation(
+            @PathVariable(value = "id", required = false) String pathId,
             @RequestParam(value = "id", required = false) String idParam,
             @RequestParam(value = "returnTo", required = false) String returnTo,
             HttpServletRequest req,
@@ -37,7 +39,7 @@ public class UserDeleteController {
         if (!AdminAccess.isAdmin(req)) {
             return "redirect:/admin/category/list?forbidden=1#users-section";
         }
-        int id = parseId(idParam);
+        int id = parseId(pathId != null ? pathId : idParam);
         User user = id > 0 ? userService.get(id) : null;
         if (user == null) {
             return redirectWithParam(returnTo, "userError=missing");
@@ -53,15 +55,16 @@ public class UserDeleteController {
         return Constant.View.ADMIN_DELETE_USER;
     }
 
-    @PostMapping("/admin/user/delete")
+    @PostMapping({"/admin/user/delete", "/users/delete", "/users/delete/{id}"})
     public String handleDeleteUser(
+            @PathVariable(value = "id", required = false) String pathId,
             @RequestParam(value = "id", required = false) String idParam,
             @RequestParam(value = "returnTo", required = false) String returnTo,
             HttpServletRequest req) {
         if (!AdminAccess.isAdmin(req)) {
             return "redirect:/admin/category/list?forbidden=1#users-section";
         }
-        int id = parseId(idParam);
+        int id = parseId(pathId != null ? pathId : idParam);
         User current = SecurityUtils.resolveCurrentUser(req, userService);
         if (current != null && current.getId() == id) {
             return redirectWithParam(returnTo, "userError=self");

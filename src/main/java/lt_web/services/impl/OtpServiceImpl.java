@@ -9,76 +9,64 @@ import lt_web.repository.impl.OtpRepository;
 import lt_web.services.EmailService;
 import lt_web.services.OtpService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Tạo, băm lưu trữ và xác thực mã OTP theo thời hạn 5 phút và giới hạn tối đa 5 lần nhập sai.
+ */
 @Service
 @Transactional
 public class OtpServiceImpl implements OtpService {
     public static final int EXPIRY_MINUTES = 5;
+    public static final int MAX_ATTEMPTS = 5;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final IOtpRepository otpRepo;
     private final EmailService emailService;
+    private final PasswordEncoder passwordEncoder;
 
     public OtpServiceImpl() {
-        this(new OtpRepository(), new EmailServiceImpl());
+        this(new OtpRepository(), new EmailServiceImpl(), new BCryptPasswordEncoder());
+    }
+
+    public OtpServiceImpl(IOtpRepository otpRepo, EmailService emailService) {
+        this(otpRepo, emailService, new BCryptPasswordEncoder());
     }
 
     @Autowired
-    public OtpServiceImpl(IOtpRepository otpRepo, EmailService emailService) {
+    public OtpServiceImpl(IOtpRepository otpRepo, EmailService emailService, PasswordEncoder passwordEncoder) {
         this.otpRepo = otpRepo;
         this.emailService = emailService;
+        this.passwordEncoder = passwordEncoder != null ? passwordEncoder : new BCryptPasswordEncoder();
     }
 
     @Override
     public String generateAndSendActivationOtp(String email, String fullName) {
-        if (email == null || email.isBlank()) {
-            return null;
+        String code = createHashedToken(email, OtpToken.TYPE_ACTIVATION);
+        if (code != null) {
+            emailService.sendActivationOtp(normalizeEmail(email), fullName, code);
         }
-        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
-        String code = generateNumericOtp(6);
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(EXPIRY_MINUTES);
-
-        otpRepo.invalidatePrevious(normalizedEmail, OtpToken.TYPE_ACTIVATION);
-        OtpToken token = new OtpToken(normalizedEmail, code, OtpToken.TYPE_ACTIVATION, expiresAt);
-        otpRepo.create(token);
-
-        emailService.sendActivationOtp(normalizedEmail, fullName, code);
         return code;
     }
 
     @Override
     public String generateAndSendForgotPasswordOtp(String email, String fullName) {
-        if (email == null || email.isBlank()) {
-            return null;
+        String code = createHashedToken(email, OtpToken.TYPE_FORGOT_PASSWORD);
+        if (code != null) {
+            emailService.sendForgotPasswordOtp(normalizeEmail(email), fullName, code);
         }
-        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
-        String code = generateNumericOtp(6);
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(EXPIRY_MINUTES);
-
-        otpRepo.invalidatePrevious(normalizedEmail, OtpToken.TYPE_FORGOT_PASSWORD);
-        OtpToken token = new OtpToken(normalizedEmail, code, OtpToken.TYPE_FORGOT_PASSWORD, expiresAt);
-        otpRepo.create(token);
-
-        emailService.sendForgotPasswordOtp(normalizedEmail, fullName, code);
         return code;
     }
 
     @Override
     public String generateAndSendEmailChangeOtp(String newEmail, String fullName) {
-        if (newEmail == null || newEmail.isBlank()) {
-            return null;
+        String code = createHashedToken(newEmail, OtpToken.TYPE_EMAIL_CHANGE);
+        if (code != null) {
+            emailService.sendEmailChangeOtp(normalizeEmail(newEmail), fullName, code);
         }
-        String normalizedEmail = newEmail.trim().toLowerCase(Locale.ROOT);
-        String code = generateNumericOtp(6);
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(EXPIRY_MINUTES);
-
-        otpRepo.invalidatePrevious(normalizedEmail, OtpToken.TYPE_EMAIL_CHANGE);
-        OtpToken token = new OtpToken(normalizedEmail, code, OtpToken.TYPE_EMAIL_CHANGE, expiresAt);
-        otpRepo.create(token);
-
-        emailService.sendEmailChangeOtp(normalizedEmail, fullName, code);
         return code;
     }
 
@@ -102,10 +90,12 @@ public class OtpServiceImpl implements OtpService {
         if (email == null || email.isBlank() || otpType == null) {
             return false;
         }
-        if (OtpToken.TYPE_ACTIVATION.equalsIgnoreCase(otpType)) {
+        if (OtpToken.TYPE_ACTIVATION.equalsIgnoreCase(otpType)
+                || OtpToken.TYPE_REGISTER.equalsIgnoreCase(otpType)) {
             generateAndSendActivationOtp(email, fullName);
             return true;
-        } else if (OtpToken.TYPE_FORGOT_PASSWORD.equalsIgnoreCase(otpType)) {
+        } else if (OtpToken.TYPE_FORGOT_PASSWORD.equalsIgnoreCase(otpType)
+                || OtpToken.TYPE_RESET_PASSWORD.equalsIgnoreCase(otpType)) {
             generateAndSendForgotPasswordOtp(email, fullName);
             return true;
         } else if (OtpToken.TYPE_EMAIL_CHANGE.equalsIgnoreCase(otpType)) {
@@ -121,23 +111,66 @@ public class OtpServiceImpl implements OtpService {
         if (email == null || email.isBlank() || otpType == null) {
             return null;
         }
-        return otpRepo.findLatestValid(email.trim().toLowerCase(Locale.ROOT), otpType, LocalDateTime.now());
+        return otpRepo.findLatestValid(normalizeEmail(email), otpType, LocalDateTime.now());
+    }
+
+    private String createHashedToken(String email, String otpType) {
+        String normalizedEmail = normalizeEmail(email);
+        if (normalizedEmail == null) {
+            return null;
+        }
+        String code = generateNumericOtp(6);
+        String hashedCode = passwordEncoder.encode(code);
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(EXPIRY_MINUTES);
+
+        otpRepo.invalidatePrevious(normalizedEmail, otpType);
+        OtpToken token = new OtpToken(normalizedEmail, hashedCode, otpType, expiresAt);
+        otpRepo.create(token);
+        return code;
     }
 
     private boolean verify(String email, String otpType, String otpCode) {
-        if (email == null || email.isBlank() || otpCode == null || otpCode.isBlank()) {
+        String normalizedEmail = normalizeEmail(email);
+        if (normalizedEmail == null || otpCode == null || otpCode.isBlank()) {
             return false;
         }
-        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         OtpToken token = otpRepo.findLatestValid(normalizedEmail, otpType, LocalDateTime.now());
-        if (token == null || token.isUsed() || token.isExpired()) {
+        if (token == null || token.isUsed() || token.isExpired() || token.getAttempts() >= MAX_ATTEMPTS) {
             return false;
         }
-        if (token.getOtpCode().equals(otpCode.trim())) {
-            otpRepo.markUsed(token.getId());
-            return true;
+
+        int nextAttempts = token.getAttempts() + 1;
+        token.setAttempts(nextAttempts);
+        otpRepo.updateAttempts(token.getId(), nextAttempts);
+
+        String trimmedOtp = otpCode.trim();
+        String storedHash = token.getOtpHash() != null && !token.getOtpHash().isBlank()
+                ? token.getOtpHash()
+                : token.getOtpCode();
+        boolean matched = isHashedOtp(storedHash)
+                ? passwordEncoder.matches(trimmedOtp, storedHash)
+                : trimmedOtp.equals(storedHash);
+
+        if (!matched) {
+            if (token.getAttempts() >= MAX_ATTEMPTS) {
+                otpRepo.markUsed(token.getId());
+            }
+            return false;
         }
-        return false;
+
+        otpRepo.markUsed(token.getId());
+        return true;
+    }
+
+    private boolean isHashedOtp(String stored) {
+        return stored != null && (stored.startsWith("$2a$") || stored.startsWith("$2b$") || stored.startsWith("$2y$"));
+    }
+
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private String generateNumericOtp(int digits) {

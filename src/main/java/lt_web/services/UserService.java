@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.Map;
 import lt_web.dto.UserDTO;
 import lt_web.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 public interface UserService {
     User login(String username, String password);
@@ -61,5 +64,55 @@ public interface UserService {
 
     default Map<Integer, Long> countProductsByUsers() {
         return Map.of();
+    }
+
+    default Page<UserDTO> findAll(String keyword, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.max(size, 1);
+        List<User> list = search(keyword, null, safePage, safeSize);
+        long total = countSearch(keyword, null);
+        Map<Integer, Long> counts = countProductsByUsers();
+        List<UserDTO> dtos = list.stream().map(u -> {
+            UserDTO dto = toDto(u);
+            if (dto != null) {
+                dto.setProductCount(counts.getOrDefault(u.getId(), 0L));
+            }
+            return dto;
+        }).toList();
+        return new PageImpl<>(dtos, PageRequest.of(safePage, safeSize), total);
+    }
+
+    default UserDTO findById(Long id) {
+        if (id == null) {
+            return null;
+        }
+        User user = get(id.intValue());
+        if (user == null) {
+            return null;
+        }
+        UserDTO dto = toDto(user);
+        if (dto != null) {
+            dto.setProductCount(countProductsByUsers().getOrDefault(user.getId(), 0L));
+        }
+        return dto;
+    }
+
+    default UserDTO create(UserDTO dto) {
+        throw new UnsupportedOperationException("Chưa hỗ trợ tạo user qua UserDTO.");
+    }
+
+    default UserDTO update(Long id, UserDTO dto) {
+        throw new UnsupportedOperationException("Chưa hỗ trợ cập nhật user qua UserDTO.");
+    }
+
+    default long countUsers() {
+        return count();
+    }
+
+    default long countProducts(Long userId) {
+        if (userId == null) {
+            return 0L;
+        }
+        return countProductsByUsers().getOrDefault(userId.intValue(), 0L);
     }
 }

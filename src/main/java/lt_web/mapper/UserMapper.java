@@ -16,6 +16,10 @@ public interface UserMapper {
     @Mapping(target = "enabled", expression = "java(entity.isEnabled())")
     UserDTO toDto(User entity);
 
+    default UserDTO toDTO(User entity) {
+        return toDto(entity);
+    }
+
     @Mapping(target = "userName", source = "username")
     @Mapping(target = "avatar", source = "images")
     @Mapping(target = "role", ignore = true)
