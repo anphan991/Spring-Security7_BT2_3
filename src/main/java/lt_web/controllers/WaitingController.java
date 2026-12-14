@@ -5,6 +5,7 @@ import lt_web.entity.User;
 import lt_web.security.SecurityUtils;
 import lt_web.services.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
@@ -19,17 +20,20 @@ public class WaitingController {
 
     @GetMapping("/waiting")
     public String waiting(HttpServletRequest req) {
-        User u = SecurityUtils.resolveCurrentUser(req, userService);
+        User u = SecurityUtils.resolveAuthenticatedUser(req, userService);
         if (u != null) {
             req.setAttribute("username", u.getUserName());
-            if (u.getRoleid() == 1) {
+            if (u.getRoleid() == 1 && SecurityUtils.hasAuthority("ROLE_ADMIN")) {
                 return "redirect:/dashboard";
-            } else if (u.getRoleid() == 2) {
+            } else if ((u.getRoleid() == 1 || u.getRoleid() == 2)
+                    && (SecurityUtils.hasAuthority("ROLE_ADMIN") || SecurityUtils.hasAuthority("ROLE_MANAGER"))) {
                 return "redirect:/admin/category/list";
             } else {
                 return "redirect:/home";
             }
         }
-        return "redirect:/login";
+        SecurityUtils.clearSessionAuth(req);
+        SecurityContextHolder.clearContext();
+        return "redirect:/login?requireAuth=1";
     }
 }

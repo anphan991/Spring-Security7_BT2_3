@@ -36,6 +36,14 @@
                             <span>Trang chủ</span>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link app-nav-link"
+                           th:classappend="${path == '/user/profile' or path == '/jwt' ? 'active' : ''}"
+                           th:href="@{/user/profile}">
+                            <i class="bi bi-key"></i>
+                            <span>JWT</span>
+                        </a>
+                    </li>
                     <th:block th:if="${hasAuth}">
                         <li class="nav-item">
                             <a class="nav-link app-nav-link"
@@ -108,7 +116,8 @@
                             <span class="badge rounded-pill bg-white text-secondary border"
                                   th:text="${displayRole}">ADMIN</span>
                         </a>
-                        <form th:action="@{/logout}" method="post" class="d-inline m-0 flex-shrink-0">
+                        <form th:action="@{/logout}" method="post" class="d-inline m-0 flex-shrink-0"
+                              onsubmit="try{localStorage.removeItem('token');localStorage.removeItem('tokenExpiresIn');}catch(e){}">
                             <button class="btn btn-outline-danger btn-sm fw-semibold rounded-3 text-nowrap" type="submit">
                                 <i class="bi bi-box-arrow-right"></i> Đăng xuất
                             </button>

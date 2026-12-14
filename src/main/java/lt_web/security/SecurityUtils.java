@@ -8,6 +8,7 @@ import lt_web.utils.Constant;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -15,6 +16,43 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 // tien ich doc va dong bo user giua spring security context va http session
 public final class SecurityUtils {
     private SecurityUtils() {
+    }
+
+    public static boolean isAuthenticated() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken);
+    }
+
+    public static boolean hasAuthority(String authority) {
+        if (authority == null || !isAuthenticated()) {
+            return false;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        for (GrantedAuthority granted : auth.getAuthorities()) {
+            if (authority.equals(granted.getAuthority())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static User resolveAuthenticatedUser(HttpServletRequest req, UserService userService) {
+        if (req == null || !isAuthenticated()) {
+            return null;
+        }
+        User user = resolveFromAuthentication(req, SecurityContextHolder.getContext().getAuthentication(), userService);
+        return (user != null && user.isEnabled()) ? user : null;
+    }
+
+    public static void clearSessionAuth(HttpServletRequest req) {
+        if (req == null) {
+            return;
+        }
+        HttpSession session = req.getSession(false);
+        if (session != null) {
+            session.removeAttribute(Constant.SESSION_ACCOUNT);
+            session.removeAttribute(Constant.SESSION_USERNAME);
+        }
     }
 
     public static User resolveCurrentUser(HttpServletRequest req, UserService userService) {
@@ -25,26 +63,9 @@ public final class SecurityUtils {
         HttpSession session = req.getSession(false);
 
         if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
-            Object principal = auth.getPrincipal();
-            if (principal instanceof CustomUserDetails cud) {
-                if (userService != null && cud.getId() != null) {
-                    User loaded = userService.get(cud.getId());
-                    if (loaded != null) {
-                        syncSession(req, loaded);
-                        return loaded;
-                    }
-                }
-                if (session != null && session.getAttribute(Constant.SESSION_ACCOUNT) instanceof User sessionUser
-                        && sessionUser.getId() == cud.getId()) {
-                    return sessionUser;
-                }
-            }
-            if (userService != null && auth.getName() != null) {
-                User loaded = userService.findByUsernameOrEmail(auth.getName());
-                if (loaded != null) {
-                    syncSession(req, loaded);
-                    return loaded;
-                }
+            User resolved = resolveFromAuthentication(req, auth, userService);
+            if (resolved != null) {
+                return resolved;
             }
         }
 
@@ -67,6 +88,35 @@ public final class SecurityUtils {
                     syncSession(req, loaded);
                     return loaded;
                 }
+            }
+        }
+        return null;
+    }
+
+    private static User resolveFromAuthentication(HttpServletRequest req, Authentication auth, UserService userService) {
+        if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
+            return null;
+        }
+        HttpSession session = req.getSession(false);
+        Object principal = auth.getPrincipal();
+        if (principal instanceof CustomUserDetails cud) {
+            if (userService != null && cud.getId() != null) {
+                User loaded = userService.get(cud.getId());
+                if (loaded != null) {
+                    syncSession(req, loaded);
+                    return loaded;
+                }
+            }
+            if (session != null && session.getAttribute(Constant.SESSION_ACCOUNT) instanceof User sessionUser
+                    && sessionUser.getId() == cud.getId()) {
+                return sessionUser;
+            }
+        }
+        if (userService != null && auth.getName() != null) {
+            User loaded = userService.findByUsernameOrEmail(auth.getName());
+            if (loaded != null) {
+                syncSession(req, loaded);
+                return loaded;
             }
         }
         return null;

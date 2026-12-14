@@ -17,6 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.NamedQuery;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -77,6 +78,9 @@ public class User implements Serializable {
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt = LocalDateTime.now();
+
     @Column(name = "status")
     private Integer status = 1;
 
@@ -91,6 +95,9 @@ public class User implements Serializable {
         if (createdAt == null) {
             createdAt = LocalDateTime.now();
         }
+        if (updatedAt == null) {
+            updatedAt = createdAt;
+        }
         if (createdDate == null) {
             createdDate = new Date(System.currentTimeMillis());
         }
@@ -100,6 +107,11 @@ public class User implements Serializable {
         if (roleid == null) {
             roleid = 5;
         }
+    }
+
+    @PreUpdate
+    void preUpdate() {
+        updatedAt = LocalDateTime.now();
     }
 
     public User(String email, String userName, String fullName, String passWord,

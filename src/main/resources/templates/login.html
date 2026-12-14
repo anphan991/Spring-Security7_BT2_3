@@ -88,6 +88,18 @@
                     <button class="button button-primary auth-submit" type="submit">Đăng nhập</button>
                 </form>
 
+                <div style="margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line);">
+                    <div id="jwtLoginAlert" class="d-none mb-2" role="alert"></div>
+                    <button id="Login" class="button button-secondary auth-submit" type="button">
+                        <i class="bi bi-key"></i> Đăng nhập bằng JWT
+                    </button>
+                    <div class="text-center mt-2">
+                        <a th:href="@{/user/profile}" style="font-size: 12.5px; color: var(--accent); text-decoration: none; font-weight: 600;">
+                            Mở trang Hồ sơ JWT Nimbus <i class="bi bi-arrow-right"></i>
+                        </a>
+                    </div>
+                </div>
+
                 <p class="demo-note">
                     Admin: <strong>admin</strong> / <strong>123456</strong>,
                     User: <strong>user01</strong> / <strong>123456</strong>
@@ -102,6 +114,8 @@
 
     <footer th:replace="~{fragments/footer :: footer}"></footer>
     <th:block th:replace="~{fragments/common-head :: validationJs}"></th:block>
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js" crossorigin="anonymous"></script>
+    <script th:src="@{/js/mainjs.js(v='20261214-v1')}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             window.ShopValidation.attach('loginForm', function (form) {

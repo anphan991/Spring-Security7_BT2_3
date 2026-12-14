@@ -98,6 +98,7 @@ class ThymeleafLayoutRenderingTest {
                         new VerifyOtpController(otpService, userService),
                         new ResetPasswordController(userService, otpService),
                         new ProfileController(userService, otpService, cloudinaryService),
+                        new AuthViewController(),
                         new VideoController(videoService, userService, cloudinaryService),
                         new ErrorServlet(),
                         new CategoryListController(cateService, userService),
@@ -235,6 +236,11 @@ class ThymeleafLayoutRenderingTest {
         mockMvc.perform(get("/access-denied"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("403")));
+
+        mockMvc.perform(get("/user/profile"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Nimbus JOSE + JWT")))
+                .andExpect(content().string(containsString("24162004")));
     }
 
     @Test

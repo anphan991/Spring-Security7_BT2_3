@@ -43,6 +43,7 @@ public class Constant {
         public static final String ACCESS_DENIED = "access-denied";
         public static final String DASHBOARD = "dashboard";
         public static final String PROFILE = "profile";
+        public static final String JWT_PROFILE = "user/profile";
         public static final String PRODUCT_LIST = "products/list";
         public static final String PRODUCT_DETAIL = "products/detail";
         public static final String PRODUCT_FORM = "products/form";

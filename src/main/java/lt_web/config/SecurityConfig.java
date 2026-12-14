@@ -13,29 +13,40 @@ import lt_web.entity.User;
 import lt_web.repository.UserJpaRepository;
 import lt_web.security.CustomUserDetails;
 import lt_web.security.CustomUserDetailsService;
+import lt_web.security.JwtAuthenticationFilter;
 import lt_web.security.LegacyAwarePasswordEncoder;
 import lt_web.security.RememberTokenSecurityFilter;
 import lt_web.services.RememberMeService;
 import lt_web.utils.Constant;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 @Configuration
 @EnableMethodSecurity
@@ -67,16 +78,77 @@ public class SecurityConfig {
         return new HttpSessionEventPublisher();
     }
 
+    // Khong tu dong dang ky JwtAuthenticationFilter nhu Servlet filter toan cuc ngoai SecurityFilterChain
     @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
+        configuration.setAllowedMethods(List.of("HEAD", "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
+        configuration.setAllowCredentials(true);
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Cache-Control", "X-Requested-With"));
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
+    }
+
+    /**
+     * Filter chain uu tien 1: Stateless JWT API (/auth/**, /api/**, /users/me, /users/, hoac Bearer requests).
+     */
+    @Bean
+    @Order(1)
+    public SecurityFilterChain apiSecurityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) throws Exception {
+        http
+                .securityMatcher(apiRequestMatcher())
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .csrf(csrf -> csrf.disable())
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers("/admin/user/**", "/dashboard").hasRole("ADMIN")
+                        .requestMatchers("/admin/**", "/manager/**").hasAnyRole("ADMIN", "MANAGER")
+                        .requestMatchers("/users/me", "/users/", "/users", "/api/**").authenticated()
+                        .anyRequest().authenticated()
+                )
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authenticationProvider(authenticationProvider())
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) ->
+                                handlerExceptionResolver.resolveException(request, response, null, authException))
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                handlerExceptionResolver.resolveException(request, response, null, accessDeniedException))
+                );
+
+        return http.build();
+    }
+
+    /**
+     * Filter chain uu tien 2: Ung dung Web Thymeleaf + Session + Remember-Me (BT_SpringSecurity_7).
+     */
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         RememberTokenSecurityFilter rememberTokenFilter = new RememberTokenSecurityFilter(rememberMeService);
 
         http
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/",
                                 "/index",
                                 "/login",
+                                "/login/**",
+                                "/logout",
                                 "/register",
                                 "/verify-otp",
                                 "/resend-otp",
@@ -86,6 +158,8 @@ public class SecurityConfig {
                                 "/reset-password",
                                 "/access-denied",
                                 "/error",
+                                "/user/**",
+                                "/jwt",
                                 "/assets/**",
                                 "/css/**",
                                 "/js/**",
@@ -95,7 +169,7 @@ public class SecurityConfig {
                                 "/video-file",
                                 "/h2-console/**"
                         ).permitAll()
-                        .requestMatchers("/admin/user/**", "/users/**", "/dashboard").hasRole("ADMIN")
+                        .requestMatchers("/admin/user/**", "/users", "/users/**", "/dashboard").hasRole("ADMIN")
                         .requestMatchers("/admin/**", "/manager/**").hasAnyRole("ADMIN", "MANAGER")
                         .requestMatchers("/home", "/waiting", "/profile", "/products/**", "/video/**", "/categories/**").authenticated()
                         .anyRequest().authenticated()
@@ -117,16 +191,40 @@ public class SecurityConfig {
                         .permitAll()
                 )
                 .exceptionHandling(ex -> ex.accessDeniedPage("/access-denied"))
-                .sessionManagement(session -> session
-                        .maximumSessions(1)
-                        .maxSessionsPreventsLogin(false)
-                )
                 .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/h2-console/**"))
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/h2-console/**", "/logout"))
+                .authenticationProvider(authenticationProvider())
                 .addFilterBefore(rememberTokenFilter, AnonymousAuthenticationFilter.class)
                 .addFilterAfter(eagerCsrfTokenFilter(), CsrfFilter.class);
 
         return http.build();
+    }
+
+    private RequestMatcher apiRequestMatcher() {
+        return request -> {
+            String path = stripContextPath(request);
+            if (path.startsWith("/assets/") || path.startsWith("/css/") || path.startsWith("/js/")
+                    || path.startsWith("/images/") || path.startsWith("/uploads/")
+                    || path.startsWith("/image") || path.startsWith("/video-file")) {
+                return false;
+            }
+            if (path.startsWith("/auth/") || path.startsWith("/api/")
+                    || "/users/me".equals(path) || "/users/".equals(path)) {
+                return true;
+            }
+            String authHeader = request.getHeader("Authorization");
+            return authHeader != null && authHeader.startsWith("Bearer ");
+        };
+    }
+
+    private String stripContextPath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String ctx = request.getContextPath();
+        if (ctx != null && !ctx.isEmpty() && uri != null && uri.startsWith(ctx)) {
+            String stripped = uri.substring(ctx.length());
+            return stripped.isEmpty() ? "/" : stripped;
+        }
+        return uri == null ? "/" : uri;
     }
 
     // nap token csrf truoc khi thymeleaf render de khong bi loi session sau khi commit buffer
@@ -134,10 +232,7 @@ public class SecurityConfig {
         return new OncePerRequestFilter() {
             @Override
             protected boolean shouldNotFilter(HttpServletRequest request) {
-                String uri = request.getRequestURI();
-                String ctx = request.getContextPath();
-                String path = (ctx != null && !ctx.isEmpty() && uri.startsWith(ctx))
-                        ? uri.substring(ctx.length()) : uri;
+                String path = stripContextPath(request);
                 return path.startsWith("/assets/") || path.startsWith("/image") || path.startsWith("/video-file");
             }
 
@@ -233,7 +328,10 @@ public class SecurityConfig {
     private void revokeRememberCookie(HttpServletRequest request, HttpServletResponse response) {
         String rawToken = getCookieValue(request, Constant.COOKIE_REMEMBER);
         if (rawToken != null && !rawToken.isBlank()) {
-            rememberMeService.revoke(rawToken);
+            try {
+                rememberMeService.revoke(rawToken);
+            } catch (Exception ignored) {
+            }
         }
         clearCookie(response, Constant.COOKIE_REMEMBER);
         clearCookie(response, Constant.LEGACY_COOKIE_REMEMBER);

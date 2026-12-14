@@ -36,7 +36,7 @@ public class ForgotPasswordController {
 
     @GetMapping("/forgot-password")
     public String showForgotPassword(HttpServletRequest req) {
-        if (SecurityUtils.resolveCurrentUser(req, userService) != null) {
+        if (SecurityUtils.resolveAuthenticatedUser(req, userService) != null) {
             return "redirect:/waiting";
         }
         return Constant.View.FORGOT_PASSWORD;
